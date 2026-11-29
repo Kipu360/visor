@@ -53,6 +53,7 @@
     #abrir { display: block; position: absolute; top: 10px; left: 10px; z-index: 3; background: #fff; border: 1px solid var(--linea); border-radius: 8px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
     #panel header { display: flex; justify-content: space-between; gap: 8px; }
     #cerrar { display: block !important; }
+    #leyenda { top: 56px; bottom: auto; max-width: calc(100% - 70px); }
   }
   #cerrar { display: none; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--suave); padding: 0 4px; cursor: pointer; }
 </style>
@@ -84,7 +85,7 @@
 // Única configuración: dónde está el catálogo. Todo lo demás sale de él.
 const BASE = "https://huggingface.co/buckets/Kipu360/pmtiles/resolve";
 const CATALOGO = BASE + "/catalog.json";
-const ENCENDIDA = "sernanp-areas-naturales-protegidas"; // la que se ve al abrir
+const ENCENDIDA = "sernanp-areas-naturales-protegidas"; // la que se ve al abrir; si no existe, ninguna
 const TODAS = new URLSearchParams(location.search).has("todas"); // ?todas prende todas las capas
 const PALETA = ["#e15759", "#4e79a7", "#f28e2b", "#59a14f", "#b07aa1", "#76b7b2", "#9c755f", "#edc948", "#ff9da7", "#1b3a5c", "#6b8e23", "#bab0ac"];
 const ORDEN = { fill: 0, line: 1, circle: 2 };
@@ -99,19 +100,24 @@ const mapa = new maplibregl.Map({
   fitBoundsOptions: { padding: 20 }
 });
 // La lista no espera al mapa base: si el mapa base tarda o falla, el catálogo igual se ve.
-const mapaListo = new Promise(r => mapa.loaded() ? r() : mapa.once("load", r));
+const mapaListo = new Promise(r => mapa.once("load", r));
+let primerSimbolo; // nuestras capas van debajo de las etiquetas del mapa base
 mapa.once("load", () => {
-  // Etiquetas del mapa base en español cuando existan.
   for (const l of mapa.getStyle().layers) {
-    if (l.type === "symbol" && l.layout && l.layout["text-field"]) {
-      mapa.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:es"], ["get", "name"]]);
+    if (l.type !== "symbol") continue;
+    primerSimbolo = primerSimbolo || l.id;
+    // Etiquetas en español donde existan; solo las que muestran nombres (no los escudos con códigos de vía).
+    const tf = l.layout && l.layout["text-field"];
+    if (tf && JSON.stringify(tf).includes("name")) {
+      mapa.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:es"], tf]);
     }
   }
 });
+setTimeout(() => { if (!mapa.loaded()) avisar("El mapa base no responde; la lista de capas sigue disponible."); }, 20000);
 mapa.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 mapa.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
 
-const capas = []; // {id, titulo, tipo, color, idsMapa, bbox}
+const capas = []; // {titulo, color, url, bbox, caja, visible, idsMapa}
 const estado = document.getElementById("estado");
 function avisar(texto) { estado.textContent = texto; estado.style.display = texto ? "block" : "none"; }
 
@@ -121,45 +127,44 @@ async function json(url) {
   return r.json();
 }
 const resolver = (href, desde) => new URL(href, desde).href;
+const segura = u => /^https:\/\//.test(u); // solo enlaces https salen del catálogo
+const escapar = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const miles = n => typeof n === "number" ? n.toLocaleString("es-PE") : "";
+const titulo = c => c.title || c.id;
+const productor = c => (c.providers || []).filter(p => (p.roles || []).includes("producer")).map(p => p.name).filter(Boolean);
+const caja4 = b => !b ? null : b.length >= 6 ? [b[0], b[1], b[3], b[4]] : b.slice(0, 4); // bbox STAC 2D o 3D
 
-function agregarFuente(c, urlPm) {
-  mapa.addSource("src-" + c.id, {
-    type: "vector", url: "pmtiles://" + urlPm,
-    attribution: (c.providers || []).filter(p => (p.roles || []).includes("producer")).map(p => p.name).join(", ")
-  });
+function pintura(tipo, color) {
+  if (tipo === "fill") return { "fill-color": color, "fill-opacity": 0.25 };
+  if (tipo === "line") return { "line-color": color, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.4, 8, 1, 12, 2.2], "line-opacity": 0.85 };
+  return { "circle-color": color, "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 2.5, 10, 6], "circle-stroke-color": "#fff", "circle-stroke-width": 0.8 };
 }
 
-function agregarOrdenado(c, estilo, color, urlPm) {
-  agregarFuente(c, urlPm);
+function agregarCapas(c, estilo, color, urlPm) {
+  const fuente = "src-" + c.id;
+  mapa.addSource(fuente, { type: "vector", url: "pmtiles://" + urlPm, attribution: productor(c).map(escapar).join(", ") });
   const ids = [];
-  // Polígonos abajo, líneas en medio, puntos arriba.
-  for (const l of estilo.layers || []) {
-    if (!(l.type in ORDEN)) continue;
-    const id = c.id + "-" + l.type;
+  (estilo.layers || []).forEach((l, n) => {
+    if (!(l.type in ORDEN)) return;
+    const id = `${c.id}-${n}-${l.type}`;
+    const base = { source: fuente, "source-layer": l["source-layer"] || c.id, layout: { visibility: "none" }, metadata: { orden: ORDEN[l.type] } };
+    for (const k of ["filter", "minzoom", "maxzoom"]) if (l[k] !== undefined) base[k] = l[k];
+    // Polígonos abajo, líneas en medio, puntos arriba, todo debajo de las etiquetas del mapa base.
+    const sig = mapa.getStyle().layers.find(x => x.metadata && x.metadata.orden > ORDEN[l.type]);
+    const antes = sig ? sig.id : primerSimbolo;
+    mapa.addLayer({ ...base, id, type: l.type, paint: pintura(l.type, color) }, antes);
     ids.push(id);
-    if (l.type === "fill") ids.push(id + "-borde");
-    const def = {
-      id, type: l.type, source: "src-" + c.id, "source-layer": l["source-layer"] || c.id,
-      layout: { visibility: "none" }, metadata: { orden: ORDEN[l.type] }
-    };
-    def.paint = l.type === "fill" ? { "fill-color": color, "fill-opacity": 0.25 }
-      : l.type === "line" ? { "line-color": color, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.4, 8, 1, 12, 2.2], "line-opacity": 0.85 }
-      : { "circle-color": color, "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 2.5, 10, 6], "circle-stroke-color": "#fff", "circle-stroke-width": 0.8 };
-    const antes = mapa.getStyle().layers.find(x => x.metadata && x.metadata.orden > ORDEN[l.type]);
-    mapa.addLayer(def, antes && antes.id);
     if (l.type === "fill") {
-      mapa.addLayer({ id: id + "-borde", type: "line", source: "src-" + c.id, "source-layer": def["source-layer"],
-        layout: { visibility: "none" }, metadata: { orden: ORDEN.fill },
-        paint: { "line-color": color, "line-width": 0.8 } }, antes && antes.id);
+      mapa.addLayer({ ...base, id: id + "-borde", type: "line", paint: { "line-color": color, "line-width": 0.8 } }, antes);
+      ids.push(id + "-borde");
     }
-  }
+  });
   return ids;
 }
 
 function mostrar(capa, si) {
   capa.visible = si;
-  for (const id of capa.idsMapa) if (mapa.getLayer(id)) mapa.setLayoutProperty(id, "visibility", si ? "visible" : "none");
+  for (const id of capa.idsMapa) mapa.setLayoutProperty(id, "visibility", si ? "visible" : "none");
   const ley = document.getElementById("leyenda"); ley.textContent = "";
   for (const c of capas.filter(c => c.visible)) {
     const d = document.createElement("div"), s = document.createElement("span");
@@ -174,30 +179,31 @@ function enlace(texto, href) {
   return a;
 }
 
-function fila(c, color, capa) {
+function fila(c, capa) {
   const div = document.createElement("div"); div.className = "capa";
   const caja = document.createElement("input"); caja.type = "checkbox"; caja.checked = TODAS || c.id === ENCENDIDA;
-  caja.setAttribute("aria-label", "Mostrar " + c.title); caja.dataset.id = c.id;
+  caja.setAttribute("aria-label", "Mostrar " + capa.titulo);
   caja.addEventListener("change", () => mostrar(capa, caja.checked));
-  const muestra = document.createElement("span"); muestra.className = "muestra"; muestra.style.background = color;
+  capa.caja = caja;
+  const muestra = document.createElement("span"); muestra.className = "muestra"; muestra.style.background = capa.color;
   const texto = document.createElement("div");
-  const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = c.title;
-  titulo.addEventListener("click", () => {
+  const nombre = document.createElement("div"); nombre.className = "titulo"; nombre.textContent = capa.titulo;
+  nombre.addEventListener("click", () => {
     caja.checked = true; mostrar(capa, true);
     if (capa.bbox) mapa.fitBounds([[capa.bbox[0], capa.bbox[1]], [capa.bbox[2], capa.bbox[3]]], { padding: 40, maxZoom: 9 });
     if (matchMedia("(max-width: 720px)").matches) document.getElementById("panel").classList.add("cerrado");
   });
   const n = c["geoparquet:feature_count"] || c["table:row_count"];
-  const fecha = ((c.extent || {}).temporal || {}).interval?.[0]?.[0]?.slice(0, 10) || "";
+  const fecha = c.extent?.temporal?.interval?.[0]?.[0]?.slice(0, 10) || "";
   const datos = document.createElement("div"); datos.className = "datos";
   datos.textContent = [n ? miles(n) + " objetos" : "", fecha ? "bajada el " + fecha : ""].filter(Boolean).join(" · ");
   const enlaces = document.createElement("div"); enlaces.className = "enlaces";
   const via = (c.links || []).find(l => l.rel === "via");
-  if (via && /^https:\/\//.test(via.href)) enlaces.append(enlace("Fuente oficial", via.href));
+  if (via && segura(via.href)) enlaces.append(enlace("Fuente oficial", via.href));
   const pq = Object.values(c.assets || {}).find(a => a.type === "application/vnd.apache.parquet");
-  if (pq) enlaces.append(enlace("GeoParquet", resolver(pq.href, capa.url)));
-  enlaces.append(enlace("AGENTS.md", resolver("AGENTS.md", capa.url)));
-  texto.append(titulo, datos, enlaces);
+  if (pq && segura(resolver(pq.href, capa.url))) enlaces.append(enlace("GeoParquet", resolver(pq.href, capa.url)));
+  if (segura(capa.url)) enlaces.append(enlace("AGENTS.md", resolver("AGENTS.md", capa.url)));
+  texto.append(nombre, datos, enlaces);
   div.append(caja, muestra, texto);
   return div;
 }
@@ -206,28 +212,28 @@ async function cargar() {
   avisar("Cargando el catálogo…");
   const cat = await json(CATALOGO);
   document.getElementById("enlace-catalogo").href = CATALOGO;
-  const hijos = (cat.links || []).filter(l => l.rel === "child").map(l => resolver(l.href, CATALOGO));
+  const hijos = (cat.links || []).filter(l => l.rel === "child").map(l => resolver(l.href, CATALOGO)).filter(segura);
+  // Colección y estilo en paralelo; una colección que falla no tumba las demás.
   const cols = await Promise.all(hijos.map(async url => {
-    try { return { url, c: await json(url) }; } catch (e) { console.warn(e); return null; }
+    try {
+      const c = await json(url);
+      const est = Object.values(c.assets || {}).find(a => a.type === "application/vnd.mapbox.style+json");
+      const pm = Object.values(c.assets || {}).find(a => a.type === "application/vnd.pmtiles");
+      if (!c.id || !est || !pm) return null;
+      return { url, c, estilo: await json(resolver(est.href, url)), urlPm: resolver(pm.href, url) };
+    } catch (e) { console.warn(e); return null; }
   }));
-  const ok = cols.filter(Boolean).sort((a, b) => a.c.title.localeCompare(b.c.title, "es"));
+  const vistos = new Set();
+  const ok = cols.filter(x => x && !vistos.has(x.c.id) && vistos.add(x.c.id))
+    .sort((a, b) => titulo(a.c).localeCompare(titulo(b.c), "es"));
   const grupos = new Map();
-  const pendientes = [];
-  let i = 0;
-  for (const { url, c } of ok) {
-    const color = PALETA[i++ % PALETA.length];
-    const est = Object.values(c.assets || {}).find(a => a.type === "application/vnd.mapbox.style+json");
-    const pm = Object.values(c.assets || {}).find(a => a.type === "application/vnd.pmtiles");
-    if (!est || !pm) continue;
-    let estilo;
-    try { estilo = await json(resolver(est.href, url)); } catch (e) { console.warn(e); continue; }
-    const capa = { id: c.id, titulo: c.title, color, url, bbox: c.extent?.spatial?.bbox?.[0], idsMapa: [] };
-    capas.push(capa);
-    pendientes.push({ c, estilo, color, urlPm: resolver(pm.href, url), capa });
-    const inst = (c.providers || []).find(p => (p.roles || []).includes("producer"))?.name || "Otras";
+  ok.forEach((x, i) => {
+    const capa = { titulo: titulo(x.c), color: PALETA[i % PALETA.length], url: x.url, bbox: caja4(x.c.extent?.spatial?.bbox?.[0]), idsMapa: [] };
+    capas.push(capa); x.capa = capa;
+    const inst = productor(x.c)[0] || "Otras";
     if (!grupos.has(inst)) grupos.set(inst, []);
-    grupos.get(inst).push(fila(c, color, capa));
-  }
+    grupos.get(inst).push(fila(x.c, capa));
+  });
   const lista = document.getElementById("lista"); lista.textContent = "";
   for (const inst of [...grupos.keys()].sort((a, b) => a.localeCompare(b, "es"))) {
     const g = document.createElement("section"); g.className = "grupo";
@@ -237,22 +243,25 @@ async function cargar() {
   }
   avisar("Cargando el mapa…");
   await mapaListo;
-  for (const { c, estilo, color, urlPm, capa } of pendientes) {
-    capa.idsMapa = agregarOrdenado(c, estilo, color, urlPm);
-    const caja = document.querySelector(`input[data-id="${c.id}"]`);
-    mostrar(capa, caja ? caja.checked : (TODAS || c.id === ENCENDIDA));
+  for (const x of ok) {
+    try { x.capa.idsMapa = agregarCapas(x.c, x.estilo, x.capa.color, x.urlPm); }
+    catch (e) { console.warn(x.c.id, e); x.capa.idsMapa = []; }
+    mostrar(x.capa, x.capa.caja.checked);
   }
   avisar("");
 }
 
 cargar().catch(e => { console.error(e); avisar("No se pudo cargar el catálogo."); });
 
+const visibles = (sinBordes) => capas.filter(c => c.visible).flatMap(c => c.idsMapa).filter(id => !sinBordes || !id.endsWith("-borde"));
 mapa.on("click", e => {
-  const visibles = capas.flatMap(c => c.idsMapa).filter(id => mapa.getLayer(id) && mapa.getLayoutProperty(id, "visibility") === "visible" && !id.endsWith("-borde"));
-  const f = mapa.queryRenderedFeatures(e.point, { layers: visibles })[0];
+  const ids = visibles(true);
+  if (!ids.length) return;
+  const f = mapa.queryRenderedFeatures(e.point, { layers: ids })[0];
   if (!f) return;
+  const capa = capas.find(c => c.idsMapa.includes(f.layer.id));
   const caja = document.createElement("div");
-  const h = document.createElement("h3"); h.textContent = f.sourceLayer;
+  const h = document.createElement("h3"); h.textContent = capa ? capa.titulo : f.sourceLayer;
   const t = document.createElement("table");
   for (const [k, v] of Object.entries(f.properties)) {
     const tr = t.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = String(v);
@@ -261,8 +270,8 @@ mapa.on("click", e => {
   new maplibregl.Popup({ maxWidth: "340px" }).setLngLat(e.lngLat).setDOMContent(caja).addTo(mapa);
 });
 mapa.on("mousemove", e => {
-  const visibles = capas.flatMap(c => c.idsMapa).filter(id => mapa.getLayer(id) && mapa.getLayoutProperty(id, "visibility") === "visible");
-  mapa.getCanvas().style.cursor = visibles.length && mapa.queryRenderedFeatures(e.point, { layers: visibles }).length ? "pointer" : "";
+  const ids = visibles(false);
+  mapa.getCanvas().style.cursor = ids.length && mapa.queryRenderedFeatures(e.point, { layers: ids }).length ? "pointer" : "";
 });
 
 if (matchMedia("(max-width: 720px)").matches && !new URLSearchParams(location.search).has("panel")) document.getElementById("panel").classList.add("cerrado");
