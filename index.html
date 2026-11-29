@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capas vectoriales públicas del Perú</title>
+<meta name="description" content="Visor del catálogo Portolan de Kipu360: capas vectoriales públicas del Perú, bajadas de la fuente oficial de cada institución.">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<style>
+  :root {
+    --fondo: #ffffff; --texto: #1d2329; --suave: #5b6670; --linea: #e2e6ea;
+    --acento: #0b6e4f; --panel: 340px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; color: var(--texto); background: var(--fondo); }
+  #app { display: flex; height: 100%; }
+  #panel { width: var(--panel); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--linea); background: var(--fondo); z-index: 2; }
+  #panel header { padding: 16px 16px 8px; }
+  #panel h1 { font-size: 17px; margin: 0 0 4px; line-height: 1.25; }
+  #panel header p { margin: 0; font-size: 12.5px; color: var(--suave); line-height: 1.4; }
+  #lista { overflow-y: auto; padding: 4px 8px 16px; flex: 1; }
+  .grupo h2 { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); margin: 14px 8px 4px; }
+  .capa { display: grid; grid-template-columns: 18px 14px 1fr; gap: 8px; align-items: start; padding: 7px 8px; border-radius: 8px; }
+  .capa:hover { background: #f3f5f7; }
+  .capa input { margin: 2px 0 0; accent-color: var(--acento); }
+  .muestra { width: 14px; height: 14px; border-radius: 3px; margin-top: 2px; }
+  .titulo { font-size: 13.5px; font-weight: 600; cursor: pointer; line-height: 1.3; }
+  .titulo:hover { text-decoration: underline; }
+  .datos { font-size: 12px; color: var(--suave); margin-top: 2px; }
+  .enlaces { font-size: 12px; margin-top: 3px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .enlaces a { color: var(--acento); text-decoration: none; }
+  .enlaces a:hover { text-decoration: underline; }
+  #pie { font-size: 11.5px; color: var(--suave); padding: 10px 16px; border-top: 1px solid var(--linea); line-height: 1.4; }
+  #pie a { color: var(--acento); }
+  #mapa { flex: 1; position: relative; }
+  #estado { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: #fff; border: 1px solid var(--linea); border-radius: 8px; padding: 6px 10px; font-size: 13px; z-index: 3; display: none; }
+  #abrir { display: none; }
+  #leyenda { position: absolute; left: 10px; bottom: 30px; z-index: 3; background: rgba(255,255,255,.94); border: 1px solid var(--linea); border-radius: 8px; padding: 6px 9px; font-size: 12px; max-width: min(60%, 320px); display: none; }
+  #leyenda div { display: flex; gap: 6px; align-items: center; line-height: 1.5; }
+  #leyenda span { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .maplibregl-popup-content { max-width: 320px; max-height: 300px; overflow: auto; font-size: 12.5px; padding: 10px 12px; }
+  .maplibregl-popup-content h3 { font-size: 13px; margin: 0 0 6px; }
+  .maplibregl-popup-content table { border-collapse: collapse; width: 100%; }
+  .maplibregl-popup-content td { border-top: 1px solid var(--linea); padding: 3px 4px; vertical-align: top; word-break: break-word; }
+  .maplibregl-popup-content td:first-child { color: var(--suave); white-space: nowrap; }
+  @media (max-width: 720px) {
+    #panel { position: absolute; inset: 0 0 auto 0; width: 100%; max-height: 70%; border-right: 0; border-bottom: 1px solid var(--linea); box-shadow: 0 2px 10px rgba(0,0,0,.12); z-index: 5; }
+    #panel:not(.cerrado) ~ #mapa #abrir { display: none; }
+    #panel.cerrado { display: none; }
+    #abrir { display: block; position: absolute; top: 10px; left: 10px; z-index: 3; background: #fff; border: 1px solid var(--linea); border-radius: 8px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
+    #panel header { display: flex; justify-content: space-between; gap: 8px; }
+    #cerrar { display: block !important; }
+  }
+  #cerrar { display: none; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--suave); padding: 0 4px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <header>
+      <div>
+        <h1>Capas vectoriales públicas del Perú</h1>
+        <p>Cada capa se bajó de la fuente oficial de su institución. Toca un nombre para ir a la capa y un objeto del mapa para ver sus datos.</p>
+      </div>
+      <button id="cerrar" aria-label="Cerrar panel">×</button>
+    </header>
+    <div id="lista" aria-live="polite">Cargando el catálogo…</div>
+    <div id="pie">
+      Catálogo STAC con perfil Portolan: <a id="enlace-catalogo" href="#">catalog.json</a>.
+      Casi ninguna institución declara licencia: revisar la fuente antes de reusar los datos.
+    </div>
+  </aside>
+  <main id="mapa">
+    <button id="abrir">Capas</button>
+    <div id="estado"></div>
+    <div id="leyenda" aria-label="Capas visibles"></div>
+  </main>
+</div>
+<script>
+"use strict";
+// Única configuración: dónde está el catálogo. Todo lo demás sale de él.
+const BASE = "https://huggingface.co/buckets/Kipu360/pmtiles/resolve";
+const CATALOGO = BASE + "/catalog.json";
+const ENCENDIDA = "sernanp-areas-naturales-protegidas"; // la que se ve al abrir
+const TODAS = new URLSearchParams(location.search).has("todas"); // ?todas prende todas las capas
+const PALETA = ["#e15759", "#4e79a7", "#f28e2b", "#59a14f", "#b07aa1", "#76b7b2", "#9c755f", "#edc948", "#ff9da7", "#1b3a5c", "#6b8e23", "#bab0ac"];
+const ORDEN = { fill: 0, line: 1, circle: 2 };
+
+const protocolo = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocolo.tile);
+
+const mapa = new maplibregl.Map({
+  container: "mapa",
+  style: "https://tiles.openfreemap.org/styles/positron", // mapa base libre, sin clave (OpenFreeMap, datos de OpenStreetMap)
+  bounds: [[-81.4, -18.4], [-68.6, 0.1]],
+  fitBoundsOptions: { padding: 20 }
+});
+// La lista no espera al mapa base: si el mapa base tarda o falla, el catálogo igual se ve.
+const mapaListo = new Promise(r => mapa.loaded() ? r() : mapa.once("load", r));
+mapa.once("load", () => {
+  // Etiquetas del mapa base en español cuando existan.
+  for (const l of mapa.getStyle().layers) {
+    if (l.type === "symbol" && l.layout && l.layout["text-field"]) {
+      mapa.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:es"], ["get", "name"]]);
+    }
+  }
+});
+mapa.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+mapa.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+
+const capas = []; // {id, titulo, tipo, color, idsMapa, bbox}
+const estado = document.getElementById("estado");
+function avisar(texto) { estado.textContent = texto; estado.style.display = texto ? "block" : "none"; }
+
+async function json(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} respondió ${r.status}`);
+  return r.json();
+}
+const resolver = (href, desde) => new URL(href, desde).href;
+const miles = n => typeof n === "number" ? n.toLocaleString("es-PE") : "";
+
+function agregarFuente(c, urlPm) {
+  mapa.addSource("src-" + c.id, {
+    type: "vector", url: "pmtiles://" + urlPm,
+    attribution: (c.providers || []).filter(p => (p.roles || []).includes("producer")).map(p => p.name).join(", ")
+  });
+}
+
+function agregarOrdenado(c, estilo, color, urlPm) {
+  agregarFuente(c, urlPm);
+  const ids = [];
+  // Polígonos abajo, líneas en medio, puntos arriba.
+  for (const l of estilo.layers || []) {
+    if (!(l.type in ORDEN)) continue;
+    const id = c.id + "-" + l.type;
+    ids.push(id);
+    if (l.type === "fill") ids.push(id + "-borde");
+    const def = {
+      id, type: l.type, source: "src-" + c.id, "source-layer": l["source-layer"] || c.id,
+      layout: { visibility: "none" }, metadata: { orden: ORDEN[l.type] }
+    };
+    def.paint = l.type === "fill" ? { "fill-color": color, "fill-opacity": 0.25 }
+      : l.type === "line" ? { "line-color": color, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.4, 8, 1, 12, 2.2], "line-opacity": 0.85 }
+      : { "circle-color": color, "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 2.5, 10, 6], "circle-stroke-color": "#fff", "circle-stroke-width": 0.8 };
+    const antes = mapa.getStyle().layers.find(x => x.metadata && x.metadata.orden > ORDEN[l.type]);
+    mapa.addLayer(def, antes && antes.id);
+    if (l.type === "fill") {
+      mapa.addLayer({ id: id + "-borde", type: "line", source: "src-" + c.id, "source-layer": def["source-layer"],
+        layout: { visibility: "none" }, metadata: { orden: ORDEN.fill },
+        paint: { "line-color": color, "line-width": 0.8 } }, antes && antes.id);
+    }
+  }
+  return ids;
+}
+
+function mostrar(capa, si) {
+  capa.visible = si;
+  for (const id of capa.idsMapa) if (mapa.getLayer(id)) mapa.setLayoutProperty(id, "visibility", si ? "visible" : "none");
+  const ley = document.getElementById("leyenda"); ley.textContent = "";
+  for (const c of capas.filter(c => c.visible)) {
+    const d = document.createElement("div"), s = document.createElement("span");
+    s.style.background = c.color; d.append(s, document.createTextNode(c.titulo)); ley.append(d);
+  }
+  ley.style.display = ley.childElementCount ? "block" : "none";
+}
+
+function enlace(texto, href) {
+  const a = document.createElement("a");
+  a.textContent = texto; a.href = href; a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
+
+function fila(c, color, capa) {
+  const div = document.createElement("div"); div.className = "capa";
+  const caja = document.createElement("input"); caja.type = "checkbox"; caja.checked = TODAS || c.id === ENCENDIDA;
+  caja.setAttribute("aria-label", "Mostrar " + c.title); caja.dataset.id = c.id;
+  caja.addEventListener("change", () => mostrar(capa, caja.checked));
+  const muestra = document.createElement("span"); muestra.className = "muestra"; muestra.style.background = color;
+  const texto = document.createElement("div");
+  const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = c.title;
+  titulo.addEventListener("click", () => {
+    caja.checked = true; mostrar(capa, true);
+    if (capa.bbox) mapa.fitBounds([[capa.bbox[0], capa.bbox[1]], [capa.bbox[2], capa.bbox[3]]], { padding: 40, maxZoom: 9 });
+    if (matchMedia("(max-width: 720px)").matches) document.getElementById("panel").classList.add("cerrado");
+  });
+  const n = c["geoparquet:feature_count"] || c["table:row_count"];
+  const fecha = ((c.extent || {}).temporal || {}).interval?.[0]?.[0]?.slice(0, 10) || "";
+  const datos = document.createElement("div"); datos.className = "datos";
+  datos.textContent = [n ? miles(n) + " objetos" : "", fecha ? "bajada el " + fecha : ""].filter(Boolean).join(" · ");
+  const enlaces = document.createElement("div"); enlaces.className = "enlaces";
+  const via = (c.links || []).find(l => l.rel === "via");
+  if (via && /^https:\/\//.test(via.href)) enlaces.append(enlace("Fuente oficial", via.href));
+  const pq = Object.values(c.assets || {}).find(a => a.type === "application/vnd.apache.parquet");
+  if (pq) enlaces.append(enlace("GeoParquet", resolver(pq.href, capa.url)));
+  enlaces.append(enlace("AGENTS.md", resolver("AGENTS.md", capa.url)));
+  texto.append(titulo, datos, enlaces);
+  div.append(caja, muestra, texto);
+  return div;
+}
+
+async function cargar() {
+  avisar("Cargando el catálogo…");
+  const cat = await json(CATALOGO);
+  document.getElementById("enlace-catalogo").href = CATALOGO;
+  const hijos = (cat.links || []).filter(l => l.rel === "child").map(l => resolver(l.href, CATALOGO));
+  const cols = await Promise.all(hijos.map(async url => {
+    try { return { url, c: await json(url) }; } catch (e) { console.warn(e); return null; }
+  }));
+  const ok = cols.filter(Boolean).sort((a, b) => a.c.title.localeCompare(b.c.title, "es"));
+  const grupos = new Map();
+  const pendientes = [];
+  let i = 0;
+  for (const { url, c } of ok) {
+    const color = PALETA[i++ % PALETA.length];
+    const est = Object.values(c.assets || {}).find(a => a.type === "application/vnd.mapbox.style+json");
+    const pm = Object.values(c.assets || {}).find(a => a.type === "application/vnd.pmtiles");
+    if (!est || !pm) continue;
+    let estilo;
+    try { estilo = await json(resolver(est.href, url)); } catch (e) { console.warn(e); continue; }
+    const capa = { id: c.id, titulo: c.title, color, url, bbox: c.extent?.spatial?.bbox?.[0], idsMapa: [] };
+    capas.push(capa);
+    pendientes.push({ c, estilo, color, urlPm: resolver(pm.href, url), capa });
+    const inst = (c.providers || []).find(p => (p.roles || []).includes("producer"))?.name || "Otras";
+    if (!grupos.has(inst)) grupos.set(inst, []);
+    grupos.get(inst).push(fila(c, color, capa));
+  }
+  const lista = document.getElementById("lista"); lista.textContent = "";
+  for (const inst of [...grupos.keys()].sort((a, b) => a.localeCompare(b, "es"))) {
+    const g = document.createElement("section"); g.className = "grupo";
+    const h = document.createElement("h2"); h.textContent = inst;
+    g.append(h, ...grupos.get(inst));
+    lista.append(g);
+  }
+  avisar("Cargando el mapa…");
+  await mapaListo;
+  for (const { c, estilo, color, urlPm, capa } of pendientes) {
+    capa.idsMapa = agregarOrdenado(c, estilo, color, urlPm);
+    const caja = document.querySelector(`input[data-id="${c.id}"]`);
+    mostrar(capa, caja ? caja.checked : (TODAS || c.id === ENCENDIDA));
+  }
+  avisar("");
+}
+
+cargar().catch(e => { console.error(e); avisar("No se pudo cargar el catálogo."); });
+
+mapa.on("click", e => {
+  const visibles = capas.flatMap(c => c.idsMapa).filter(id => mapa.getLayer(id) && mapa.getLayoutProperty(id, "visibility") === "visible" && !id.endsWith("-borde"));
+  const f = mapa.queryRenderedFeatures(e.point, { layers: visibles })[0];
+  if (!f) return;
+  const caja = document.createElement("div");
+  const h = document.createElement("h3"); h.textContent = f.sourceLayer;
+  const t = document.createElement("table");
+  for (const [k, v] of Object.entries(f.properties)) {
+    const tr = t.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = String(v);
+  }
+  caja.append(h, t);
+  new maplibregl.Popup({ maxWidth: "340px" }).setLngLat(e.lngLat).setDOMContent(caja).addTo(mapa);
+});
+mapa.on("mousemove", e => {
+  const visibles = capas.flatMap(c => c.idsMapa).filter(id => mapa.getLayer(id) && mapa.getLayoutProperty(id, "visibility") === "visible");
+  mapa.getCanvas().style.cursor = visibles.length && mapa.queryRenderedFeatures(e.point, { layers: visibles }).length ? "pointer" : "";
+});
+
+if (matchMedia("(max-width: 720px)").matches && !new URLSearchParams(location.search).has("panel")) document.getElementById("panel").classList.add("cerrado");
+document.getElementById("abrir").addEventListener("click", () => document.getElementById("panel").classList.remove("cerrado"));
+document.getElementById("cerrar").addEventListener("click", () => document.getElementById("panel").classList.add("cerrado"));
+</script>
+</body>
+</html>
