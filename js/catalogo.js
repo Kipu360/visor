@@ -26,6 +26,7 @@ function resumir(c, url, estilo, pmtiles) {
     bbox: caja4(c.extent?.spatial?.bbox?.[0]),
     estilo,
     pmtiles,
+    mb: pq && pq["file:size"] ? pq["file:size"] / 1048576 : null, // peso del GeoParquet
     enlaces: {
       fuente: via && segura(via.href) ? via.href : "",
       geoparquet: segura(urlPq) ? urlPq : "",

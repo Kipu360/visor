@@ -10,7 +10,8 @@ body { display: grid; grid-template-rows: auto 1fr; }
 #cabecera h1 { font-size: var(--t-titulo); margin: 0; line-height: 1.25; }
 #cabecera .marca { font-size: var(--t-mini); font-weight: 600; color: var(--acento); letter-spacing: .04em; white-space: nowrap; }
 #cabecera p { margin: 2px 0 0; font-size: var(--t-chico); color: var(--suave); line-height: 1.4; }
-#abrir { display: none; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 7px 12px; font-size: var(--t-boton); font-weight: 600; color: var(--texto); }
+#cabecera .botones { display: flex; gap: 6px; flex: none; }
+#preguntar, #abrir { display: none; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 7px 12px; font-size: var(--t-boton); font-weight: 600; color: var(--texto); }
 
 /* Zonas: panel | mapa | zona de resultados y chat */
 #app { display: flex; min-height: 0; position: relative; }
@@ -38,10 +39,11 @@ body { display: grid; grid-template-rows: auto 1fr; }
 #pie a { color: var(--acento); }
 
 /* Sobre el mapa */
-#estado { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 10px; font-size: var(--t-normal); z-index: 3; }
-#leyenda { position: absolute; left: 10px; bottom: 30px; z-index: 3; background: var(--fondo-flotante); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 9px; font-size: var(--t-chico); max-width: min(60%, 320px); }
+#estado { position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%); background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 10px; font-size: var(--t-normal); z-index: 3; }
+#leyenda { position: absolute; left: 10px; top: 10px; z-index: 3; background: var(--fondo-flotante); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 9px; font-size: var(--t-chico); max-width: min(60%, 320px); }
 #leyenda div { display: flex; gap: 6px; align-items: center; line-height: 1.5; }
 #leyenda span { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+#leyenda span.resalte { border: 1.5px solid var(--texto); }
 
 /* Ventana de atributos */
 .maplibregl-popup-content { max-width: 320px; max-height: 300px; overflow: auto; font-size: var(--t-popup); padding: 10px 12px; }
@@ -50,16 +52,46 @@ body { display: grid; grid-template-rows: auto 1fr; }
 .maplibregl-popup-content td { border-top: 1px solid var(--linea); padding: 3px 4px; vertical-align: top; word-break: break-word; }
 .maplibregl-popup-content td:first-child { color: var(--suave); white-space: nowrap; }
 
+/* Zona de preguntas y resultados */
+#zona { padding: 12px var(--espacio) var(--espacio); font-size: var(--t-normal); }
+.zona-cab { display: flex; justify-content: space-between; align-items: center; }
+.zona-cab h2 { font-size: var(--t-capa); margin: 0; }
+.zona-cerrar { display: none; border: 0; background: none; font-size: var(--t-cerrar); line-height: 1; color: var(--suave); cursor: pointer; }
+.zona-ayuda { font-size: var(--t-chico); color: var(--suave); line-height: 1.4; margin: 6px 0; }
+.zona-ayuda a { color: var(--acento); }
+.preguntas { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.pregunta { text-align: left; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 8px 10px; font: inherit; color: var(--texto); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.pregunta:hover { background: var(--fondo-suave); }
+.pregunta[aria-pressed="true"] { border-color: var(--acento); box-shadow: inset 3px 0 0 var(--acento); }
+.pregunta small { font-size: var(--t-mini); color: var(--suave); }
+.zona-estado { font-size: var(--t-normal); color: var(--suave); margin: 10px 0; }
+.zona-estado.error { color: var(--error); }
+.respuesta { border-top: 1px solid var(--linea); padding-top: 10px; margin-top: 6px; }
+.respuesta h3 { font-size: var(--t-normal); margin: 0 0 6px; color: var(--suave); font-weight: 600; }
+.respuesta .frase { font-size: var(--t-capa); font-weight: 600; line-height: 1.4; margin: 0 0 6px; }
+.respuesta .nota { font-size: var(--t-chico); line-height: 1.4; background: var(--fondo-suave); border-radius: var(--radio); padding: 6px 8px; margin: 6px 0; }
+.tabla { overflow-x: auto; margin: 8px 0; }
+.tabla table { border-collapse: collapse; width: 100%; font-size: var(--t-chico); }
+.tabla th { text-align: left; color: var(--suave); font-weight: 600; border-bottom: 1px solid var(--linea); padding: 4px; }
+.tabla td { border-bottom: 1px solid var(--linea); padding: 4px; vertical-align: top; }
+.tabla td.num { text-align: right; white-space: nowrap; }
+.sql summary { cursor: pointer; font-size: var(--t-chico); color: var(--acento); margin: 6px 0; }
+.sql pre { background: var(--codigo); border-radius: var(--radio); padding: 8px; font-size: var(--t-mini); overflow-x: auto; white-space: pre; max-height: 240px; }
+.copiar, .quitar { font: inherit; font-size: var(--t-chico); background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 5px 10px; cursor: pointer; color: var(--texto); }
+.quitar { margin-top: 6px; }
+
 /* Celular: el panel y la zona flotan sobre el mapa */
 @media (max-width: 720px) {
   #cabecera { padding: 8px 12px; }
   #cabecera h1 { font-size: var(--t-titulo-movil); }
   #cabecera p { display: none; }
-  #abrir { display: block; flex: none; }
+  #preguntar, #abrir { display: block; flex: none; }
+  #zona.cerrado { display: none; }
+  .zona-cerrar { display: block; }
   #panel { position: absolute; inset: 0 0 auto 0; width: 100%; max-height: 75%; border-right: 0; border-bottom: 1px solid var(--linea); box-shadow: var(--sombra); z-index: 5; }
   #panel.cerrado { display: none; }
   #cerrar { display: block; }
   #zona { position: absolute; inset: auto 0 0 0; width: 100%; max-height: 60%; border-left: 0; border-top: 1px solid var(--linea); box-shadow: var(--sombra); z-index: 4; }
-  #leyenda { top: 10px; bottom: auto; max-width: calc(100% - 70px); }
-  #estado { top: auto; bottom: 36px; } /* abajo, para no pisar la leyenda */
+  #leyenda { max-width: calc(100% - 70px); }
+  #estado { z-index: 6; } /* encima de la zona, que sube desde abajo */
 }

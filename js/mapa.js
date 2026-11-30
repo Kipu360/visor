@@ -1,6 +1,6 @@
 // El mapa: MapLibre, mapa base, PMTiles, capas y ventana de atributos.
 // No conoce el panel: recibe colecciones ya resumidas y devuelve funciones.
-import { MAPA_BASE, PERU } from "./config.js";
+import { MAPA_BASE, PERU, RESALTE } from "./config.js";
 
 const ORDEN = { fill: 0, line: 1, circle: 2 }; // polígonos abajo, líneas en medio, puntos arriba
 const escapar = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -91,5 +91,42 @@ export function crearMapa(contenedor, { alFallarBase }) {
     mapa.getCanvas().style.cursor = ids.length && mapa.queryRenderedFeatures(e.point, { layers: ids }).length ? "pointer" : "";
   });
 
-  return { listo, agregar, mostrar, acercar, maplibre: mapa };
+  // Resalte de una respuesta: encima de todo, en amarillo. Recibe un FeatureCollection.
+  const VACIO = { type: "FeatureCollection", features: [] };
+  function asegurarResalte() {
+    if (mapa.getSource("resalte")) return;
+    mapa.addSource("resalte", { type: "geojson", data: VACIO });
+    const { relleno, borde } = RESALTE;
+    const tipo = t => ["in", ["geometry-type"], ["literal", t]];
+    mapa.addLayer({ id: "resalte-relleno", type: "fill", source: "resalte", filter: tipo(["Polygon", "MultiPolygon"]), paint: { "fill-color": relleno, "fill-opacity": 0.55 } });
+    mapa.addLayer({ id: "resalte-linea", type: "line", source: "resalte", filter: tipo(["Polygon", "MultiPolygon", "LineString", "MultiLineString"]),
+      paint: { "line-color": borde, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 3.5, 10, 7] } });
+    mapa.addLayer({ id: "resalte-linea-color", type: "line", source: "resalte", filter: tipo(["LineString", "MultiLineString"]),
+      paint: { "line-color": relleno, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2, 10, 4.5] } });
+    mapa.addLayer({ id: "resalte-punto", type: "circle", source: "resalte", filter: tipo(["Point", "MultiPoint"]),
+      paint: { "circle-color": relleno, "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 5, 10, 9], "circle-stroke-color": borde, "circle-stroke-width": 1.5 } });
+  }
+
+  function caja(fc) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    const recorrer = c => { if (typeof c[0] === "number") { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]); } else c.forEach(recorrer); };
+    const geom = g => { if (!g) return; if (g.type === "GeometryCollection") (g.geometries || []).forEach(geom); else if (g.coordinates) recorrer(g.coordinates); };
+    fc.features.forEach(f => geom(f.geometry));
+    return Number.isFinite(b[0]) ? b : null;
+  }
+
+  // margen: {top, bottom, left, right} en px, lo que tapan la leyenda o la zona de resultados.
+  async function resaltar(fc, margen = 60) {
+    await listo;
+    asegurarResalte();
+    mapa.getSource("resalte").setData(fc);
+    const b = caja(fc);
+    if (b) mapa.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: margen, maxZoom: 11 });
+  }
+
+  function limpiarResalte() {
+    if (mapa.getSource("resalte")) mapa.getSource("resalte").setData(VACIO);
+  }
+
+  return { listo, agregar, mostrar, acercar, resaltar, limpiarResalte, maplibre: mapa };
 }

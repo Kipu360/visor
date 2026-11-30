@@ -50,7 +50,10 @@
     <div class="titular"><h1>Capas vectoriales públicas del Perú</h1><span class="marca">KIPU360</span></div>
     <p>Cada capa se bajó de la fuente oficial de su institución.</p>
   </div>
-  <button id="abrir" aria-controls="panel" aria-expanded="true">Capas</button>
+  <div class="botones">
+    <button id="preguntar" aria-controls="zona" aria-expanded="false">Preguntas</button>
+    <button id="abrir" aria-controls="panel" aria-expanded="true">Capas</button>
+  </div>
 </header>
 <div id="app">
   <aside id="panel" aria-label="Capas">
@@ -68,8 +71,8 @@
     <div id="estado" hidden></div>
     <div id="leyenda" aria-label="Capas visibles" hidden></div>
   </main>
-  <!-- Zona de resultados y chat: se llena en las fases 10 y 11 -->
-  <aside id="zona" aria-label="Resultados" hidden></aside>
+  <!-- Zona de resultados: preguntas de ejemplo (Fase 10); el chat entra aquí en la Fase 11 -->
+  <aside id="zona" aria-label="Preguntas y resultados" hidden></aside>
 </div>
 </body>
 </html>

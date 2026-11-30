@@ -57,8 +57,15 @@ export function crearPanel({ panel, lista, leyenda, abrir, cerrar }, { alCambiar
     }
   }
 
+  let resalte = null; // {texto, color} de la respuesta resaltada, o null
+  function fijarResalte(r) { resalte = r; pintarLeyenda(); }
+
   function pintarLeyenda() {
     leyenda.textContent = "";
+    if (resalte) {
+      const d = document.createElement("div"), s = document.createElement("span");
+      s.style.background = resalte.color; s.className = "resalte"; d.append(s, document.createTextNode(resalte.texto)); leyenda.append(d);
+    }
     for (const { col, color, caja } of filas.values()) {
       if (!caja.checked) continue;
       const d = document.createElement("div"), s = document.createElement("span");
@@ -67,7 +74,10 @@ export function crearPanel({ panel, lista, leyenda, abrir, cerrar }, { alCambiar
     leyenda.hidden = !leyenda.childElementCount;
   }
 
+  // Marca la casilla de una capa (la prende quien llama, en el mapa).
+  const encender = id => { const f = filas.get(id); if (f) f.caja.checked = true; };
+
   const encendidas = () => [...filas.values()].filter(f => f.caja.checked).map(f => f.col.id);
 
-  return { pintarLista, pintarLeyenda, encendidas, cerrarEnMovil };
+  return { pintarLista, pintarLeyenda, encendidas, encender, fijarResalte, cerrarEnMovil };
 }
