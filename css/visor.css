@@ -1,0 +1,65 @@
+/* Disposición del visor. Solo usa las variables de tokens.css. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; font-family: var(--fuente); color: var(--texto); background: var(--fondo); }
+body { display: grid; grid-template-rows: auto 1fr; }
+
+/* Encabezado */
+#cabecera { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px var(--espacio); border-bottom: 1px solid var(--linea); background: var(--fondo); z-index: 6; }
+#cabecera .titular { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+#cabecera h1 { font-size: var(--t-titulo); margin: 0; line-height: 1.25; }
+#cabecera .marca { font-size: var(--t-mini); font-weight: 600; color: var(--acento); letter-spacing: .04em; white-space: nowrap; }
+#cabecera p { margin: 2px 0 0; font-size: var(--t-chico); color: var(--suave); line-height: 1.4; }
+#abrir { display: none; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 7px 12px; font-size: var(--t-boton); font-weight: 600; color: var(--texto); }
+
+/* Zonas: panel | mapa | zona de resultados y chat */
+#app { display: flex; min-height: 0; position: relative; }
+#panel { width: var(--panel); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--linea); background: var(--fondo); z-index: 2; }
+#mapa { flex: 1; position: relative; }
+#zona { width: var(--zona); flex: none; border-left: 1px solid var(--linea); background: var(--fondo); overflow-y: auto; }
+
+/* Panel de capas */
+#panel .ayuda { display: flex; justify-content: space-between; gap: 8px; padding: 12px var(--espacio) 0; }
+#panel .ayuda p { margin: 0; font-size: var(--t-chico); color: var(--suave); line-height: 1.4; }
+#cerrar { display: none; border: 0; background: none; font-size: var(--t-cerrar); line-height: 1; color: var(--suave); padding: 0 4px; cursor: pointer; }
+#lista { overflow-y: auto; padding: 4px 8px var(--espacio); flex: 1; }
+.grupo h2 { font-size: var(--t-mini); letter-spacing: .06em; text-transform: uppercase; color: var(--suave); margin: 14px 8px 4px; }
+.capa { display: grid; grid-template-columns: 18px 14px 1fr; gap: 8px; align-items: start; padding: 7px 8px; border-radius: var(--radio); }
+.capa:hover { background: var(--fondo-suave); }
+.capa input { margin: 2px 0 0; accent-color: var(--acento); }
+.muestra { width: 14px; height: 14px; border-radius: 3px; margin-top: 2px; }
+.titulo { font-size: var(--t-capa); font-weight: 600; cursor: pointer; line-height: 1.3; }
+.titulo:hover { text-decoration: underline; }
+.datos { font-size: var(--t-chico); color: var(--suave); margin-top: 2px; }
+.enlaces { font-size: var(--t-chico); margin-top: 3px; display: flex; gap: 10px; flex-wrap: wrap; }
+.enlaces a { color: var(--acento); text-decoration: none; }
+.enlaces a:hover { text-decoration: underline; }
+#pie { font-size: var(--t-mini); color: var(--suave); padding: 10px var(--espacio); border-top: 1px solid var(--linea); line-height: 1.4; }
+#pie a { color: var(--acento); }
+
+/* Sobre el mapa */
+#estado { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 10px; font-size: var(--t-normal); z-index: 3; }
+#leyenda { position: absolute; left: 10px; bottom: 30px; z-index: 3; background: var(--fondo-flotante); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 9px; font-size: var(--t-chico); max-width: min(60%, 320px); }
+#leyenda div { display: flex; gap: 6px; align-items: center; line-height: 1.5; }
+#leyenda span { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+
+/* Ventana de atributos */
+.maplibregl-popup-content { max-width: 320px; max-height: 300px; overflow: auto; font-size: var(--t-popup); padding: 10px 12px; }
+.maplibregl-popup-content h3 { font-size: var(--t-normal); margin: 0 0 6px; }
+.maplibregl-popup-content table { border-collapse: collapse; width: 100%; }
+.maplibregl-popup-content td { border-top: 1px solid var(--linea); padding: 3px 4px; vertical-align: top; word-break: break-word; }
+.maplibregl-popup-content td:first-child { color: var(--suave); white-space: nowrap; }
+
+/* Celular: el panel y la zona flotan sobre el mapa */
+@media (max-width: 720px) {
+  #cabecera { padding: 8px 12px; }
+  #cabecera h1 { font-size: var(--t-titulo-movil); }
+  #cabecera p { display: none; }
+  #abrir { display: block; flex: none; }
+  #panel { position: absolute; inset: 0 0 auto 0; width: 100%; max-height: 75%; border-right: 0; border-bottom: 1px solid var(--linea); box-shadow: var(--sombra); z-index: 5; }
+  #panel.cerrado { display: none; }
+  #cerrar { display: block; }
+  #zona { position: absolute; inset: auto 0 0 0; width: 100%; max-height: 60%; border-left: 0; border-top: 1px solid var(--linea); box-shadow: var(--sombra); z-index: 4; }
+  #leyenda { top: 10px; bottom: auto; max-width: calc(100% - 70px); }
+  #estado { top: auto; bottom: 36px; } /* abajo, para no pisar la leyenda */
+}
