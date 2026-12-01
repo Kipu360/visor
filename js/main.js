@@ -15,12 +15,15 @@ const mapa = crearMapa("mapa", { alFallarBase: () => avisar("El mapa base no res
 window.__visor = { mapa: mapa.maplibre }; // para las pruebas con navegador sin interfaz
 
 const colecciones = new Map(); // id -> colección resumida
+// Capas que prendió la pregunta en curso (las que estaban apagadas). Se apagan al pasar a otra pregunta o al quitarla.
+// Si la persona toca una a mano, sale de aquí: lo último que hizo la persona manda.
+const dePregunta = new Set();
 
 const panel = crearPanel(
   { panel: $("panel"), lista: $("lista"), leyenda: $("leyenda"), abrir: $("abrir"), cerrar: $("cerrar") },
   {
-    alCambiar: (id, si) => { mapa.mostrar(id, si); panel.pintarLeyenda(); },
-    alElegir: id => { mapa.mostrar(id, true); panel.pintarLeyenda(); mapa.acercar(colecciones.get(id)?.bbox); },
+    alCambiar: (id, si) => { dePregunta.delete(id); mapa.mostrar(id, si); panel.pintarLeyenda(); },
+    alElegir: id => { dePregunta.delete(id); mapa.mostrar(id, true); panel.pintarLeyenda(); mapa.acercar(colecciones.get(id)?.bbox); },
   },
 );
 if (!PANEL_ABIERTO) panel.cerrarEnMovil();
@@ -51,14 +54,25 @@ zona.addEventListener("focusin", precargar, { once: true });
 let turno = 0; // si se toca otra pregunta antes de terminar, la anterior se descarta
 const resultados = crearResultados(zona, {
   alPreguntar: id => preguntar(id),
-  alQuitar: () => { turno++; mapa.limpiarResalte(); panel.fijarResalte(null); },
+  alQuitar: () => { turno++; limpiarPregunta(); },
   alCerrar: () => abrirZona(false),
 });
+
+// Borra lo que dejó la pregunta anterior: su resalte y las capas que prendió.
+function limpiarPregunta() {
+  for (const c of dePregunta) { mapa.mostrar(c, false); panel.apagar(c); }
+  dePregunta.clear();
+  mapa.limpiarResalte();
+  panel.fijarResalte(null); // vuelve a pintar la leyenda
+}
+
+const TIPO = { Point: "punto", MultiPoint: "punto", LineString: "linea", MultiLineString: "linea", Polygon: "poligono", MultiPolygon: "poligono" };
 
 async function preguntar(id) {
   const p = PREGUNTAS.find(x => x.id === id);
   const yo = ++turno;
   const sigue = () => yo === turno;
+  limpiarPregunta(); // mientras se calcula la nueva, no queda nada de la anterior
   try {
     const faltan = p.colecciones.filter(c => !colecciones.get(c)?.enlaces.geoparquet);
     if (faltan.length) throw new Error("faltan capas en el catálogo: " + faltan.join(", "));
@@ -87,15 +101,21 @@ async function preguntar(id) {
       }
       mb = (consulta.bytesLeidos() - b0) / 1048576;
     }
-    for (const c of p.colecciones) { mapa.mostrar(c, true); panel.encender(c); }
+    const prendidas = new Set(panel.encendidas());
+    for (const c of p.colecciones) {
+      if (!prendidas.has(c)) dePregunta.add(c); // las que ya estaban prendidas a mano se quedan así al terminar
+      mapa.mostrar(c, true); panel.encender(c);
+    }
     if (fc.features.length) {
-      panel.fijarResalte({ texto: p.leyenda || "Resultado de la pregunta", color: RESALTE.relleno });
+      const texto = typeof p.leyenda === "function" ? p.leyenda(resumen) : p.leyenda || "Resultado de la pregunta";
+      const tipo = TIPO[fc.features.find(f => f.geometry)?.geometry.type] || "poligono";
+      panel.fijarResalte({ texto, color: RESALTE.relleno, borde: RESALTE.borde, tipo });
       // El acercamiento deja libre lo que tapan la leyenda (arriba) y, en el celular, la zona (abajo).
       const caja = el => el.hidden ? null : el.getBoundingClientRect();
       const m = $("mapa").getBoundingClientRect(), ley = caja($("leyenda")), z = movil() && !zona.classList.contains("cerrado") ? caja(zona) : null;
       const margen = { top: (ley ? ley.bottom - m.top : 0) + 30, bottom: (z ? m.bottom - z.top : 0) + 60, left: 40, right: 60 }; // abajo, además, la atribución
       mapa.resaltar(fc, margen).catch(e => console.warn("resalte", e));
-    } else { mapa.limpiarResalte(); panel.fijarResalte(null); } // sin geometría que mostrar: se borra el resalte anterior
+    } else panel.pintarLeyenda(); // sin geometría que resaltar: solo las capas nuevas en la leyenda
     resultados.respuesta({
       titulo: p.titulo, frase: p.frase(resumen), nota: p.nota, filas,
       sql: [p.previa, p.tabla].filter(Boolean).map(x => x.trim()).join(";\n\n") + (p.precalculada ? "" : ";"),

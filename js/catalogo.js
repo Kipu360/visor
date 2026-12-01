@@ -12,6 +12,12 @@ async function json(url) {
   return r.json();
 }
 
+// Tipo de geometría según el estilo de la colección: "punto", "linea" o "poligono" (para las muestras de la leyenda).
+function tipoGeometria(estilo) {
+  const tipos = new Set((estilo?.layers || []).map(l => l.type));
+  return tipos.has("circle") ? "punto" : tipos.has("fill") ? "poligono" : tipos.has("line") ? "linea" : "poligono";
+}
+
 // Lo que el resto del visor necesita de una colección, sin saber de STAC.
 function resumir(c, url, estilo, pmtiles) {
   const pq = asset(c, "application/vnd.apache.parquet");
@@ -25,6 +31,7 @@ function resumir(c, url, estilo, pmtiles) {
     fecha: c.extent?.temporal?.interval?.[0]?.[0]?.slice(0, 10) || "",
     bbox: caja4(c.extent?.spatial?.bbox?.[0]),
     estilo,
+    tipo: tipoGeometria(estilo),
     pmtiles,
     mb: pq && pq["file:size"] ? pq["file:size"] / 1048576 : null, // peso del GeoParquet
     enlaces: {

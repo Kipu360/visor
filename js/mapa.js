@@ -91,7 +91,7 @@ export function crearMapa(contenedor, { alFallarBase }) {
     mapa.getCanvas().style.cursor = ids.length && mapa.queryRenderedFeatures(e.point, { layers: ids }).length ? "pointer" : "";
   });
 
-  // Resalte de una respuesta: encima de todo, en amarillo. Recibe un FeatureCollection.
+  // Resalte de una respuesta: encima de todo, en cian. Recibe un FeatureCollection.
   const VACIO = { type: "FeatureCollection", features: [] };
   function asegurarResalte() {
     if (mapa.getSource("resalte")) return;
@@ -99,7 +99,10 @@ export function crearMapa(contenedor, { alFallarBase }) {
     const { relleno, borde } = RESALTE;
     const tipo = t => ["in", ["geometry-type"], ["literal", t]];
     mapa.addLayer({ id: "resalte-relleno", type: "fill", source: "resalte", filter: tipo(["Polygon", "MultiPolygon"]), paint: { "fill-color": relleno, "fill-opacity": 0.55 } });
-    mapa.addLayer({ id: "resalte-linea", type: "line", source: "resalte", filter: tipo(["Polygon", "MultiPolygon", "LineString", "MultiLineString"]),
+    // Polígonos: borde fino, para que los chicos no se vuelvan una mancha oscura. Líneas: contorno oscuro bajo el cian.
+    mapa.addLayer({ id: "resalte-borde", type: "line", source: "resalte", filter: tipo(["Polygon", "MultiPolygon"]),
+      paint: { "line-color": borde, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 10, 1.8] } });
+    mapa.addLayer({ id: "resalte-linea", type: "line", source: "resalte", filter: tipo(["LineString", "MultiLineString"]),
       paint: { "line-color": borde, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 3.5, 10, 7] } });
     mapa.addLayer({ id: "resalte-linea-color", type: "line", source: "resalte", filter: tipo(["LineString", "MultiLineString"]),
       paint: { "line-color": relleno, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2, 10, 4.5] } });

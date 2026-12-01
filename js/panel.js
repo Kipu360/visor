@@ -9,6 +9,16 @@ function enlace(texto, href) {
   return a;
 }
 
+// Muestra de color según el tipo de geometría: círculo (punto), raya (línea) o cuadrado con borde (polígono).
+function pintarMuestra(el, tipo, color) {
+  el.classList.add(tipo || "poligono");
+  el.style.background = color;
+  if (tipo === "poligono" || !tipo) {
+    el.style.background = `color-mix(in srgb, ${color} 40%, transparent)`; // si el navegador no lo entiende, queda el color lleno
+    el.style.border = `1.5px solid ${color}`;
+  }
+}
+
 export function crearPanel({ panel, lista, leyenda, abrir, cerrar }, { alCambiar, alElegir }) {
   const filas = new Map(); // id -> {col, color, caja}
 
@@ -24,7 +34,7 @@ export function crearPanel({ panel, lista, leyenda, abrir, cerrar }, { alCambiar
     const caja = document.createElement("input"); caja.type = "checkbox"; caja.checked = encendida;
     caja.setAttribute("aria-label", "Mostrar " + col.titulo);
     caja.addEventListener("change", () => alCambiar(col.id, caja.checked));
-    const muestra = document.createElement("span"); muestra.className = "muestra"; muestra.style.background = color;
+    const muestra = document.createElement("span"); muestra.className = "muestra"; pintarMuestra(muestra, col.tipo, color);
     const texto = document.createElement("div");
     const nombre = document.createElement("div"); nombre.className = "titulo"; nombre.textContent = col.titulo;
     nombre.addEventListener("click", () => { caja.checked = true; alElegir(col.id); cerrarEnMovil(); });
@@ -57,27 +67,33 @@ export function crearPanel({ panel, lista, leyenda, abrir, cerrar }, { alCambiar
     }
   }
 
-  let resalte = null; // {texto, color} de la respuesta resaltada, o null
+  let resalte = null; // {texto, color, borde, tipo} de la respuesta resaltada, o null
   function fijarResalte(r) { resalte = r; pintarLeyenda(); }
 
   function pintarLeyenda() {
     leyenda.textContent = "";
     if (resalte) {
       const d = document.createElement("div"), s = document.createElement("span");
-      s.style.background = resalte.color; s.className = "resalte"; d.append(s, document.createTextNode(resalte.texto)); leyenda.append(d);
+      s.className = "resalte"; pintarMuestra(s, resalte.tipo, resalte.color);
+      if (resalte.borde && resalte.tipo !== "linea") s.style.border = `1.5px solid ${resalte.borde}`; // como el resalte en el mapa
+      d.append(s, document.createTextNode(resalte.texto)); leyenda.append(d);
     }
-    for (const { col, color, caja } of filas.values()) {
+    // Mismo orden que en el mapa, de arriba hacia abajo: puntos, líneas, polígonos.
+    const ARRIBA = { punto: 0, linea: 1, poligono: 2 };
+    const orden = [...filas.values()].sort((a, b) => (ARRIBA[a.col.tipo] ?? 2) - (ARRIBA[b.col.tipo] ?? 2));
+    for (const { col, color, caja } of orden) {
       if (!caja.checked) continue;
       const d = document.createElement("div"), s = document.createElement("span");
-      s.style.background = color; d.append(s, document.createTextNode(col.titulo)); leyenda.append(d);
+      pintarMuestra(s, col.tipo, color); d.append(s, document.createTextNode(col.titulo)); leyenda.append(d);
     }
     leyenda.hidden = !leyenda.childElementCount;
   }
 
-  // Marca la casilla de una capa (la prende quien llama, en el mapa).
+  // Marca o desmarca la casilla de una capa (la prende o apaga quien llama, en el mapa). No cuenta como cambio de la persona.
   const encender = id => { const f = filas.get(id); if (f) f.caja.checked = true; };
+  const apagar = id => { const f = filas.get(id); if (f) f.caja.checked = false; };
 
   const encendidas = () => [...filas.values()].filter(f => f.caja.checked).map(f => f.col.id);
 
-  return { pintarLista, pintarLeyenda, encendidas, encender, fijarResalte, cerrarEnMovil };
+  return { pintarLista, pintarLeyenda, encendidas, encender, apagar, fijarResalte, cerrarEnMovil };
 }

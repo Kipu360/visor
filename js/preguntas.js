@@ -4,7 +4,7 @@
 // resalte (opcional): filas con `geojson` (y `nombre`) para el mapa.
 // nivel: cuánto cuesta, según los MB que lee (umbrales en docs/capas-pesadas.md). lee: MB medidos en el visor.
 // precalculada: la pregunta no se corre en el navegador; trae sus filas y su resumen.
-// leyenda (opcional): cómo se nombra el resalte en la leyenda (por defecto, "Resultado de la pregunta").
+// leyenda: cómo se nombra el resalte en la leyenda; texto o función del resumen (por defecto, "Resultado de la pregunta").
 
 const n = x => Number(x).toLocaleString("es-PE");
 
@@ -13,6 +13,7 @@ const ANP = `SELECT anp_cate, anp_nomb, ST_MakeValid(geometry) AS geom, bbox AS 
 const LISTA = [
   {
     id: "grifos",
+    leyenda: "Grifos dentro de un área protegida",
     nivel: "Media", lee: 4.3,
     titulo: "¿Cuántos grifos hay dentro de áreas protegidas?",
     colecciones: ["osinergmin-grifos", "sernanp-areas-naturales-protegidas", "sernanp-areas-conservacion-privada"],
@@ -41,6 +42,7 @@ const LISTA = [
   },
   {
     id: "lineas",
+    leyenda: "Tramos de líneas de transmisión dentro de áreas protegidas",
     nivel: "Media", lee: 5.1,
     titulo: "¿Qué área protegida tiene más líneas de transmisión?",
     colecciones: ["osinergmin-lineas-transmision", "sernanp-areas-naturales-protegidas"],
@@ -65,6 +67,7 @@ const LISTA = [
   },
   {
     id: "estaciones",
+    leyenda: "Estaciones fuera de la capa de climas",
     nivel: "Lenta", lee: 23.7,
     titulo: "¿Cuántas estaciones meteorológicas hay por tipo de clima?",
     colecciones: ["senamhi-estaciones", "senamhi-clasificacion-climatica"],
@@ -90,6 +93,7 @@ const LISTA = [
   },
   {
     id: "sismos",
+    leyenda: "Epicentros dentro de un área protegida",
     nivel: "Media", lee: 3.6,
     titulo: "¿Cuántos sismos hubo dentro de áreas protegidas?",
     colecciones: ["igp-catalogo-sismico", "sernanp-areas-naturales-protegidas"],
@@ -111,8 +115,9 @@ const LISTA = [
   },
   {
     id: "lagos",
+    leyenda: r => `Lagos y lagunas en ${r.mayor}`,
     nivel: "Lenta", lee: 12.4,
-    titulo: "¿Qué área protegida tiene más lagos y lagunas?",
+    titulo: "¿Qué área protegida tiene más superficie de lagos y lagunas?",
     colecciones: ["ign-lagos-100k", "sernanp-areas-naturales-protegidas"],
     previa: `
       CREATE OR REPLACE TEMP TABLE lagos_anp AS
@@ -136,7 +141,7 @@ const LISTA = [
       WITH t AS (SELECT anp_nomb, sum(ST_Area(ST_Transform(parte, 'OGC:CRS84', 'EPSG:32718'))) AS a FROM lagos_anp GROUP BY anp_nomb)
       SELECT coalesce(NULLIF(trim(NOMBRE), ''), 'sin nombre') AS nombre, ST_AsGeoJSON(parte) AS geojson
       FROM lagos_anp WHERE anp_nomb = (SELECT arg_max(anp_nomb, a) FROM t)`,
-    frase: r => `${r.mayor} es el área protegida con más superficie de lagos y lagunas: ${n(r.km2)} km². ${n(r.areas)} áreas tienen alguno. En el mapa, los lagos de ${r.mayor}.`,
+    frase: r => `${r.mayor} es el área protegida con más superficie de lagos y lagunas: ${n(r.km2)} km². ${n(r.areas)} áreas tienen alguno. En el mapa, en cian, sus lagos y lagunas.`,
   },
   {
     id: "rios-total",
@@ -167,7 +172,7 @@ const LISTA = [
     id: "alto-purus",
     nivel: "Lenta", lee: 47.5,
     titulo: "¿Cuántos km de río hay en el PN Alto Purús?",
-    leyenda: "Ríos del parque (sin quebradas)",
+    leyenda: "Ríos del PN Alto Purús (sin quebradas)",
     colecciones: ["ign-rios-100k", "sernanp-areas-naturales-protegidas"],
     // El filtro por la caja del parque usa números fijos: así DuckDB salta los grupos de filas que no la tocan.
     previa: `
