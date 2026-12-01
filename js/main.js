@@ -1,5 +1,5 @@
 // Arranque: junta catálogo, mapa, panel y resultados. Es el único archivo que conoce a todos.
-import { CATALOGO, ENCENDIDA, PALETA, TODAS, PANEL_ABIERTO, PREGUNTA, MOVIL, RESALTE } from "./config.js";
+import { CATALOGO, DE_PRUEBA, ENCENDIDA, PALETA, TODAS, PANEL_ABIERTO, PREGUNTA, MOVIL, RESALTE } from "./config.js";
 import { cargarCatalogo } from "./catalogo.js";
 import { crearMapa } from "./mapa.js";
 import { crearPanel } from "./panel.js";
@@ -28,6 +28,11 @@ const panel = crearPanel(
 );
 if (!PANEL_ABIERTO) panel.cerrarEnMovil();
 $("enlace-catalogo").href = CATALOGO;
+if (DE_PRUEBA) { // ?catalogo=: que se vea que no es el catálogo publicado
+  const marca = document.createElement("span"); marca.className = "marca"; marca.textContent = " · PRUEBA";
+  document.querySelector("#cabecera h1")?.append(marca);
+  document.title = "PRUEBA · " + document.title;
+}
 
 // Zona de resultados. En el celular sube desde abajo con el botón "Preguntas", y se turna con el panel.
 const zona = $("zona");

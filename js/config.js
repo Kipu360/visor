@@ -1,6 +1,10 @@
 // Configuración del visor. Las capas no se escriben aquí: salen del catálogo.
 export const BASE = "https://huggingface.co/buckets/Kipu360/pmtiles/resolve";
-export const CATALOGO = BASE + "/catalog.json";
+const params = new URLSearchParams(location.search);
+// ?catalogo=<url> abre otro catálogo del mismo bucket (pruebas: feature 019). Una URL de otro lugar se ignora.
+const otro = params.get("catalogo");
+export const CATALOGO = otro && otro.startsWith(BASE + "/") && otro.endsWith("/catalog.json") && !otro.includes("..") ? otro : BASE + "/catalog.json";
+export const DE_PRUEBA = CATALOGO !== BASE + "/catalog.json";
 export const ENCENDIDA = null; // capa que se ve al abrir: ninguna (feature 017); ?todas las prende todas
 export const MAPA_BASE = "https://tiles.openfreemap.org/styles/positron"; // libre, sin clave (OpenFreeMap, datos de OpenStreetMap)
 export const PERU = [[-81.4, -18.4], [-68.6, 0.1]];
@@ -10,7 +14,6 @@ export const DUCKDB = "1.32.0"; // versión fija de @duckdb/duckdb-wasm (trae Du
 
 export const RESALTE = { relleno: "#00e5ff", borde: "#1d2329" }; // cian: la paleta de capas ya usa amarillo (#edc948)
 
-const params = new URLSearchParams(location.search);
 export const TODAS = params.has("todas"); // ?todas prende todas las capas
 export const PANEL_ABIERTO = params.has("panel"); // ?panel deja el panel abierto en el celular
 export const PREGUNTA = params.get("pregunta"); // ?pregunta=<id> corre esa pregunta al abrir (pruebas y enlaces)
