@@ -7,9 +7,14 @@ export const PERU = [[-81.4, -18.4], [-68.6, 0.1]];
 export const PALETA = ["#e15759", "#4e79a7", "#f28e2b", "#59a14f", "#b07aa1", "#76b7b2", "#9c755f", "#edc948", "#ff9da7", "#1b3a5c", "#6b8e23", "#bab0ac"];
 export const MOVIL = "(max-width: 720px)"; // igual que en css/visor.css
 export const DUCKDB = "1.32.0"; // versión fija de @duckdb/duckdb-wasm (trae DuckDB 1.4.3)
+
 export const RESALTE = { relleno: "#00e5ff", borde: "#1d2329" }; // cian: la paleta de capas ya usa amarillo (#edc948)
 
 const params = new URLSearchParams(location.search);
 export const TODAS = params.has("todas"); // ?todas prende todas las capas
 export const PANEL_ABIERTO = params.has("panel"); // ?panel deja el panel abierto en el celular
 export const PREGUNTA = params.get("pregunta"); // ?pregunta=<id> corre esa pregunta al abrir (pruebas y enlaces)
+// Hasta este peso (MiB, como el `mb` de catalogo.js) la capa se baja entera; más pesada, se lee por rangos (docs/capas-pesadas.md).
+// ?rangos lee todo por rangos (pruebas).
+export const LIMITE_ENTERO_MB = params.has("rangos") ? 0 : Number(params.get("limite") || 2); // ?limite=<MiB> para pruebas
+export const CDN_DIRECTO = !params.has("conredirect"); // ?conredirect lee por rangos pasando cada pedido por el redirect (pruebas)

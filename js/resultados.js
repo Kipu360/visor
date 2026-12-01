@@ -10,6 +10,9 @@ function el(tag, clase, texto) {
   return e;
 }
 
+// MB para leer: con un decimal, y "menos de 0,1 MB" cuando no llega.
+const megas = mb => mb < 0.1 ? `menos de ${fmt(0.1)} MB` : `${fmt(Math.round(mb * 10) / 10)} MB`;
+
 export function crearResultados(zona, { alPreguntar, alQuitar, alCerrar }) {
   zona.textContent = "";
   const cab = el("div", "zona-cab");
@@ -27,7 +30,8 @@ export function crearResultados(zona, { alPreguntar, alQuitar, alCerrar }) {
     lista.textContent = "";
     for (const p of preguntas) {
       const b = el("button", "pregunta");
-      b.append(el("span", null, p.titulo), el("small", null, p.mb ? `${fmt(Math.round(p.mb * 10) / 10)} MB de datos` : ""));
+      b.dataset.id = p.id;
+      b.append(el("span", null, p.titulo), el("small", null, p.precalculada ? `${p.nivel} · precalculada` : `${p.nivel} · lee ${megas(p.lee)}`));
       b.addEventListener("click", () => alPreguntar(p.id));
       b.setAttribute("aria-pressed", "false");
       botones.set(p.id, b);
@@ -64,15 +68,20 @@ export function crearResultados(zona, { alPreguntar, alQuitar, alCerrar }) {
     return envoltura;
   }
 
-  // r: {titulo, frase, nota, filas, sql, colecciones: [{titulo, agents}], segundos, mb, resaltados}
+  // r: {titulo, frase, nota, filas, sql, colecciones: [{titulo, agents}], segundos, mb, resaltados, precalculada, motor}
   function respuesta(r) {
     estado.hidden = true;
     caja.textContent = "";
     caja.append(el("h3", null, r.titulo), el("p", "frase", r.frase));
     if (r.nota) caja.append(el("p", "nota", r.nota));
-    caja.append(el("p", "zona-ayuda",
-      `${fmt(r.resaltados)} objetos resaltados en el mapa · ${fmt(Math.round(r.segundos * 10) / 10)} s` +
-      (r.mb ? ` · ${fmt(Math.round(r.mb * 10) / 10)} MB bajados` : " · datos ya bajados")));
+    const partes = [];
+    if (r.resaltados) partes.push(`${fmt(r.resaltados)} objetos resaltados en el mapa`);
+    if (r.precalculada) partes.push("resultado calculado en el servidor: el navegador no leyó datos");
+    else {
+      partes.push(`${fmt(Math.round(r.segundos * 10) / 10)} s`, r.mb ? `${megas(r.mb)} leídos` : "datos ya en memoria");
+      if (r.motor > 0.5) partes.push(`más ${fmt(Math.round(r.motor * 10) / 10)} s para arrancar DuckDB (solo la primera vez)`);
+    }
+    caja.append(el("p", "zona-ayuda", partes.join(" · ")));
     caja.append(tabla(r.filas));
     const sql = el("details", "sql");
     const pre = el("pre", null, r.sql.trim());

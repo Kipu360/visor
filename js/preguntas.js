@@ -1,14 +1,19 @@
-// Preguntas de ejemplo: las 5 de docs/potencial.md, con su SQL.
+// Preguntas de ejemplo, con su SQL: las 5 de docs/potencial.md y una por nivel de costo (feature 013).
 // Cada colección se lee como read_parquet('<coleccion>.parquet') (lo registra consulta.js).
-// tabla: lo que se muestra. resumen: una fila para la frase. resalte: filas con `geojson` (y `nombre`) para el mapa.
+// previa (opcional): prepara una tabla temporal. tabla: lo que se muestra. resumen: una fila para la frase.
+// resalte (opcional): filas con `geojson` (y `nombre`) para el mapa.
+// nivel: cuánto cuesta, según los MB que lee (umbrales en docs/capas-pesadas.md). lee: MB medidos en el visor.
+// precalculada: la pregunta no se corre en el navegador; trae sus filas y su resumen.
+// leyenda (opcional): cómo se nombra el resalte en la leyenda (por defecto, "Resultado de la pregunta").
 
 const n = x => Number(x).toLocaleString("es-PE");
 
 const ANP = `SELECT anp_cate, anp_nomb, ST_MakeValid(geometry) AS geom, bbox AS b FROM read_parquet('sernanp-areas-naturales-protegidas.parquet')`;
 
-export const PREGUNTAS = [
+const LISTA = [
   {
     id: "grifos",
+    nivel: "Media", lee: 4.3,
     titulo: "¿Cuántos grifos hay dentro de áreas protegidas?",
     colecciones: ["osinergmin-grifos", "sernanp-areas-naturales-protegidas", "sernanp-areas-conservacion-privada"],
     previa: `
@@ -36,6 +41,7 @@ export const PREGUNTAS = [
   },
   {
     id: "lineas",
+    nivel: "Media", lee: 5.1,
     titulo: "¿Qué área protegida tiene más líneas de transmisión?",
     colecciones: ["osinergmin-lineas-transmision", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -59,6 +65,7 @@ export const PREGUNTAS = [
   },
   {
     id: "estaciones",
+    nivel: "Lenta", lee: 23.7,
     titulo: "¿Cuántas estaciones meteorológicas hay por tipo de clima?",
     colecciones: ["senamhi-estaciones", "senamhi-clasificacion-climatica"],
     previa: `
@@ -83,6 +90,7 @@ export const PREGUNTAS = [
   },
   {
     id: "sismos",
+    nivel: "Media", lee: 3.6,
     titulo: "¿Cuántos sismos hubo dentro de áreas protegidas?",
     colecciones: ["igp-catalogo-sismico", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -103,6 +111,7 @@ export const PREGUNTAS = [
   },
   {
     id: "lagos",
+    nivel: "Lenta", lee: 12.4,
     titulo: "¿Qué área protegida tiene más lagos y lagunas?",
     colecciones: ["ign-lagos-100k", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -128,7 +137,82 @@ export const PREGUNTAS = [
       SELECT coalesce(NULLIF(trim(NOMBRE), ''), 'sin nombre') AS nombre, ST_AsGeoJSON(parte) AS geojson
       FROM lagos_anp WHERE anp_nomb = (SELECT arg_max(anp_nomb, a) FROM t)`,
     frase: r => `${r.mayor} es el área protegida con más superficie de lagos y lagunas: ${n(r.km2)} km². ${n(r.areas)} áreas tienen alguno. En el mapa, los lagos de ${r.mayor}.`,
-    // Los ríos (81 MB) no se bajan en el navegador: el resultado viene de docs/potencial.md.
-    nota: "Ríos: el PN Alto Purús tiene la red más larga, 13 585 km de río (15 845 km con quebradas). Calculado con DuckDB fuera del navegador, porque la capa de ríos pesa 81 MB.",
+  },
+  {
+    id: "rios-total",
+    nivel: "Instantánea", lee: 0.03,
+    titulo: "¿Cuántos tramos de río tiene el mapa del IGN?",
+    colecciones: ["ign-rios-100k"],
+    tabla: `SELECT count(*) AS tramos FROM read_parquet('ign-rios-100k.parquet')`,
+    resumen: `SELECT count(*) AS tramos FROM read_parquet('ign-rios-100k.parquet')`,
+    frase: r => `El mapa de ríos del IGN (1:100 000) tiene ${n(r.tramos)} tramos. Para contarlos basta el índice del final del archivo: no hace falta bajar los 85 MB.`,
+  },
+  {
+    id: "cuencas",
+    nivel: "Rápida", lee: 0.2,
+    titulo: "¿Qué cuencas tienen más tramos de río?",
+    colecciones: ["ign-rios-100k"],
+    tabla: `
+      SELECT CUENCA AS cuenca, count(*) AS tramos FROM read_parquet('ign-rios-100k.parquet')
+      WHERE nullif(trim(CUENCA), '') IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`,
+    resumen: `
+      WITH t AS (SELECT CUENCA AS cuenca, count(*) AS tramos FROM read_parquet('ign-rios-100k.parquet')
+                 WHERE nullif(trim(CUENCA), '') IS NOT NULL GROUP BY 1)
+      SELECT arg_max(cuenca, tramos) AS mayor, max(tramos) AS tramos, count(*) AS cuencas,
+             (SELECT count(*) FROM read_parquet('ign-rios-100k.parquet') WHERE nullif(trim(CUENCA), '') IS NULL) AS sin_cuenca
+      FROM t`,
+    frase: r => `La cuenca con más tramos de río es la del ${r.mayor} (${n(r.tramos)}). La capa trae ${n(r.cuencas)} nombres de cuenca, pero varios son la misma escrita de otra forma ("Río Ucayali" y "Rio Ucayali"), y ${n(r.sin_cuenca)} tramos no tienen cuenca. Solo se lee la columna de la cuenca, sin la geometría.`,
+  },
+  {
+    id: "alto-purus",
+    nivel: "Lenta", lee: 47.5,
+    titulo: "¿Cuántos km de río hay en el PN Alto Purús?",
+    leyenda: "Ríos del parque (sin quebradas)",
+    colecciones: ["ign-rios-100k", "sernanp-areas-naturales-protegidas"],
+    // El filtro por la caja del parque usa números fijos: así DuckDB salta los grupos de filas que no la tocan.
+    previa: `
+      CREATE OR REPLACE TEMP TABLE rios_alto_purus AS
+      WITH a AS (SELECT ST_MakeValid(geometry) AS geom FROM read_parquet('sernanp-areas-naturales-protegidas.parquet')
+                 WHERE anp_nomb = 'Alto Purús' AND anp_cate = 'Parque Nacional'),
+      r AS (SELECT OBJECTID, NOMBRE, RASGO_PRIN, geometry AS geom FROM read_parquet('ign-rios-100k.parquet')
+            WHERE bbox.xmin <= -70.5991 AND bbox.xmax >= -72.4977 AND bbox.ymin <= -9.9999 AND bbox.ymax >= -11.6733)
+      SELECT r.OBJECTID, r.NOMBRE, r.RASGO_PRIN,
+             CASE WHEN ST_Within(r.geom, a.geom) THEN r.geom ELSE ST_Intersection(a.geom, r.geom) END AS tramo
+      FROM a JOIN r ON ST_Intersects(a.geom, r.geom)`,
+    tabla: `
+      SELECT RASGO_PRIN AS tipo, count(*) AS tramos, round(sum(ST_Length(ST_Transform(tramo, 'OGC:CRS84', 'EPSG:32718'))) / 1000, 1) AS km
+      FROM rios_alto_purus GROUP BY 1 ORDER BY km DESC`,
+    resumen: `
+      SELECT round(sum(ST_Length(ST_Transform(tramo, 'OGC:CRS84', 'EPSG:32718'))) FILTER (WHERE RASGO_PRIN = 'Rio') / 1000, 1) AS rio,
+             round(sum(ST_Length(ST_Transform(tramo, 'OGC:CRS84', 'EPSG:32718'))) / 1000, 1) AS red
+      FROM rios_alto_purus`,
+    // Simplificado solo para dibujar: los 6 931 tramos enteros pesan unos 8 MB de GeoJSON.
+    resalte: `
+      SELECT coalesce(NULLIF(trim(NOMBRE), ''), 'río sin nombre') AS nombre, ST_AsGeoJSON(ST_SimplifyPreserveTopology(tramo, 0.0005)) AS geojson
+      FROM rios_alto_purus WHERE RASGO_PRIN = 'Rio'`,
+    frase: r => `El PN Alto Purús tiene ${n(r.rio)} km de río, ${n(r.red)} km si se suman las quebradas. En el mapa, solo los ríos (sin quebradas). Del archivo de ríos se leen solo los grupos de filas que tocan la caja del parque, pero hoy cada grupo cubre medio Perú, así que se lee más de la mitad del archivo.`,
+  },
+  {
+    id: "rios-anp",
+    nivel: "Muy lenta", lee: 88,
+    titulo: "¿Qué áreas protegidas tienen más km de río?",
+    colecciones: ["ign-rios-100k", "sernanp-areas-naturales-protegidas"],
+    // Leería casi toda la geometría de los ríos (85 MB): el resultado viene de docs/potencial.md, calculado con DuckDB en el servidor.
+    precalculada: {
+      filas: [
+        { area: "PN Alto Purús", km_rio: 13585.0, km_red: 15844.5 },
+        { area: "PN del Manu", km_rio: 8257.4, km_red: 11415.0 },
+        { area: "PN Bahuaja-Sonene", km_rio: 6297.3, km_red: 7767.8 },
+        { area: "PN Sierra del Divisor", km_rio: 2765.9, km_red: 4694.7 },
+        { area: "PN Cordillera Azul", km_rio: 2703.0, km_red: 2805.9 },
+      ],
+      resumen: { mayor: "PN Alto Purús", km: 13585.0 },
+    },
+    tabla: `-- Consulta completa en docs/potencial.md (pregunta 5a). Cruza los 235 043 tramos de río con las 104 áreas protegidas.`,
+    frase: r => `${r.mayor} tiene la red más larga: ${n(r.km)} km de río. Esta pregunta lee casi toda la geometría de los ríos (85 MB), así que el visor muestra el resultado calculado en el servidor. Con un índice de cruces precalculado podrá responderse en el navegador.`,
   },
 ];
+
+// Orden de los botones: de la más barata a la más cara (por nivel y, dentro del nivel, por MB).
+export const NIVELES = ["Instantánea", "Rápida", "Media", "Lenta", "Muy lenta"];
+export const PREGUNTAS = LISTA.sort((a, b) => NIVELES.indexOf(a.nivel) - NIVELES.indexOf(b.nivel) || a.lee - b.lee);
