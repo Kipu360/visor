@@ -45,8 +45,6 @@ export function arrancar() {
       await base.open({ filesystem: { forceFullHTTPReads: false, allowFullHTTPReads: true } });
       const conn = await base.connect();
       await conn.query("LOAD parquet; INSTALL spatial; LOAD spatial;"); // parquet se cargaría solo en la primera lectura
-      // Pide de una vez los pedazos de cada grupo de filas: menos viajes al CDN (logs/rangos-cdn-grupos-2026-12-01.csv).
-      await conn.query("SET prefetch_all_parquet_files = true;");
       return { base, conn, duckdb };
     })();
     db.catch(() => { db = null; });
