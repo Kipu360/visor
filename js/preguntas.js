@@ -14,7 +14,7 @@ const LISTA = [
   {
     id: "grifos",
     leyenda: "Grifos dentro de un área protegida",
-    nivel: "Media", lee: 4.3,
+    nivel: "Media", lee: 3.1,
     titulo: "¿Cuántos grifos hay dentro de áreas protegidas?",
     colecciones: ["osinergmin-grifos", "sernanp-areas-naturales-protegidas", "sernanp-areas-conservacion-privada"],
     previa: `
@@ -43,7 +43,7 @@ const LISTA = [
   {
     id: "lineas",
     leyenda: "Tramos de líneas de transmisión dentro de áreas protegidas",
-    nivel: "Media", lee: 5.1,
+    nivel: "Media", lee: 3.7,
     titulo: "¿Qué área protegida tiene más líneas de transmisión?",
     colecciones: ["osinergmin-lineas-transmision", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -68,7 +68,7 @@ const LISTA = [
   {
     id: "estaciones",
     leyenda: "Estaciones fuera de la capa de climas",
-    nivel: "Lenta", lee: 23.7,
+    nivel: "Lenta", lee: 17.3,
     titulo: "¿Cuántas estaciones meteorológicas hay por tipo de clima?",
     colecciones: ["senamhi-estaciones", "senamhi-clasificacion-climatica"],
     previa: `
@@ -94,7 +94,7 @@ const LISTA = [
   {
     id: "sismos",
     leyenda: "Epicentros dentro de un área protegida",
-    nivel: "Media", lee: 3.6,
+    nivel: "Media", lee: 2.6,
     titulo: "¿Cuántos sismos hubo dentro de áreas protegidas?",
     colecciones: ["igp-catalogo-sismico", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -116,7 +116,7 @@ const LISTA = [
   {
     id: "lagos",
     leyenda: r => `Lagos y lagunas en ${r.mayor}`,
-    nivel: "Lenta", lee: 12.4,
+    nivel: "Lenta", lee: 12.5,
     titulo: "¿Qué área protegida tiene más superficie de lagos y lagunas?",
     colecciones: ["ign-lagos-100k", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -170,7 +170,7 @@ const LISTA = [
   },
   {
     id: "alto-purus",
-    nivel: "Lenta", lee: 47.5,
+    nivel: "Lenta", lee: 46.6,
     titulo: "¿Cuántos km de río hay en el PN Alto Purús?",
     leyenda: "Ríos del PN Alto Purús (sin quebradas)",
     colecciones: ["ign-rios-100k", "sernanp-areas-naturales-protegidas"],
