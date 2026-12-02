@@ -81,30 +81,19 @@ async function preguntar(id) {
   try {
     const faltan = p.colecciones.filter(c => !colecciones.get(c)?.enlaces.geoparquet);
     if (faltan.length) throw new Error("faltan capas en el catálogo: " + faltan.join(", "));
-    let t0 = performance.now(), motor = 0;
-    let filas, resumen, fc = { type: "FeatureCollection", features: [] }, mb = 0;
+    let filas, resumen, fc = { type: "FeatureCollection", features: [] }, mb = 0, motor = 0, segundos = 0, cual = null, sql = "";
     if (p.precalculada) { // no se corre en el navegador: trae sus filas
       ({ filas, resumen } = p.precalculada);
+      sql = p.tabla.trim();
     } else {
       resultados.avisar("Preparando…", id);
-      const consulta = await import("./consulta.js"); // DuckDB se carga recién aquí, no al abrir el visor
-      await consulta.arrancar(); // los MB y segundos de DuckDB y spatial no cuentan como de la pregunta
-      motor = (performance.now() - t0) / 1000; t0 = performance.now();
-      if (!sigue()) return;
-      const b0 = consulta.bytesLeidos();
-      await consulta.preparar(p.colecciones.map(c => ({ id: c, url: colecciones.get(c).enlaces.geoparquet, mb: colecciones.get(c).mb })),
-        texto => { if (sigue()) resultados.avisar(texto, id); });
-      if (!sigue()) return;
-      resultados.avisar("Calculando…", id);
-      // Entre consulta y consulta se mira si ya se pidió otra pregunta, para no dejarla esperando.
-      if (p.previa) { await consulta.correr(p.previa); if (!sigue()) return; }
-      filas = await consulta.correr(p.tabla); if (!sigue()) return;
-      resumen = (await consulta.correr(p.resumen))[0]; if (!sigue()) return;
-      if (p.resalte) {
-        const resalte = await consulta.correr(p.resalte); if (!sigue()) return;
-        fc.features = resalte.map(r => ({ type: "Feature", properties: { nombre: r.nombre }, geometry: JSON.parse(r.geojson) }));
-      }
-      mb = (consulta.bytesLeidos() - b0) / 1048576;
+      const { responder } = await import("./motor.js");
+      const r = await responder(p, {
+        urlDe: c => colecciones.get(c).enlaces.geoparquet, mbDe: c => colecciones.get(c).mb,
+        avisar: texto => { if (sigue()) resultados.avisar(texto, id); }, sigue,
+      });
+      if (!r || !sigue()) return;
+      ({ filas, resumen, fc, mb, motor, segundos, cual, sql } = r);
     }
     const prendidas = new Set(panel.encendidas());
     for (const c of p.colecciones) {
@@ -123,9 +112,9 @@ async function preguntar(id) {
     } else panel.pintarLeyenda(); // sin geometría que resaltar: solo las capas nuevas en la leyenda
     resultados.respuesta({
       titulo: p.titulo, frase: p.frase(resumen), nota: p.nota, filas,
-      sql: [p.previa, p.tabla].filter(Boolean).map(x => x.trim()).join(";\n\n") + (p.precalculada ? "" : ";"),
+      sql,
       colecciones: p.colecciones.map(c => ({ titulo: colecciones.get(c).titulo, agents: colecciones.get(c).enlaces.agents })),
-      segundos: (performance.now() - t0) / 1000, mb, resaltados: fc.features.length, precalculada: !!p.precalculada, motor,
+      segundos, mb, resaltados: fc.features.length, precalculada: !!p.precalculada, motor, cual,
     });
   } catch (e) {
     console.error(e);

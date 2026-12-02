@@ -68,7 +68,7 @@ export function crearResultados(zona, { alPreguntar, alQuitar, alCerrar }) {
     return envoltura;
   }
 
-  // r: {titulo, frase, nota, filas, sql, colecciones: [{titulo, agents}], segundos, mb, resaltados, precalculada, motor}
+  // r: {titulo, frase, nota, filas, sql, colecciones: [{titulo, agents}], segundos, mb, resaltados, precalculada, motor, cual}
   function respuesta(r) {
     estado.hidden = true;
     caja.textContent = "";
@@ -78,8 +78,9 @@ export function crearResultados(zona, { alPreguntar, alQuitar, alCerrar }) {
     if (r.resaltados) partes.push(`${fmt(r.resaltados)} objetos resaltados en el mapa`);
     if (r.precalculada) partes.push("resultado calculado en el servidor: el navegador no leyó datos");
     else {
-      partes.push(`${fmt(Math.round(r.segundos * 10) / 10)} s`, r.mb ? `${megas(r.mb)} leídos` : "datos ya en memoria");
-      if (r.motor > 0.5) partes.push(`más ${fmt(Math.round(r.motor * 10) / 10)} s para arrancar DuckDB (solo la primera vez)`);
+      const nombre = r.cual === "liviano" ? "hyparquet" : "DuckDB";
+      partes.push(`${fmt(Math.round(r.segundos * 10) / 10)} s con ${nombre}`, r.mb ? `${megas(r.mb)} leídos` : "datos ya en memoria");
+      if (r.motor > 0.5) partes.push(`más ${fmt(Math.round(r.motor * 10) / 10)} s para arrancar ${nombre} (solo la primera vez)`);
     }
     caja.append(el("p", "zona-ayuda", partes.join(" · ")));
     caja.append(tabla(r.filas));

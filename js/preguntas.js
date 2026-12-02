@@ -4,6 +4,7 @@
 // resalte (opcional): filas con `geojson` (y `nombre`) para el mapa.
 // nivel: cuánto cuesta, según los MB que lee (umbrales en docs/capas-pesadas.md). lee: MB medidos en el visor.
 // precalculada: la pregunta no se corre en el navegador; trae sus filas y su resumen.
+// simple: la misma pregunta como consulta simple (liviano.js), que se responde con hyparquet sin bajar DuckDB.
 // leyenda: cómo se nombra el resalte en la leyenda; texto o función del resumen (por defecto, "Resultado de la pregunta").
 
 const n = x => Number(x).toLocaleString("es-PE");
@@ -150,6 +151,8 @@ const LISTA = [
     colecciones: ["ign-rios-100k"],
     tabla: `SELECT count(*) AS tramos FROM read_parquet('ign-rios-100k.parquet')`,
     resumen: `SELECT count(*) AS tramos FROM read_parquet('ign-rios-100k.parquet')`,
+    // Sin geometría: va por hyparquet (motor.js). El SQL de arriba queda para ?motor=duckdb.
+    simple: { tabla: { capa: "ign-rios-100k", op: "contar", como: "tramos" }, resumen: f => f[0] },
     frase: r => `El mapa de ríos del IGN (1:100 000) tiene ${n(r.tramos)} tramos. Para contarlos basta el índice del final del archivo: no hace falta bajar los 85 MB.`,
   },
   {
@@ -166,6 +169,12 @@ const LISTA = [
       SELECT arg_max(cuenca, tramos) AS mayor, max(tramos) AS tramos, count(*) AS cuencas,
              (SELECT count(*) FROM read_parquet('ign-rios-100k.parquet') WHERE nullif(trim(CUENCA), '') IS NULL) AS sin_cuenca
       FROM t`,
+    simple: {
+      tabla: { capa: "ign-rios-100k", op: "agrupar", por: "CUENCA", como: "cuenca", medida: { op: "contar", como: "tramos" },
+               filtro: [{ columna: "CUENCA", vacio: false }], orden: "desc" },
+      extra: { sin_cuenca: { capa: "ign-rios-100k", op: "contar", filtro: [{ columna: "CUENCA", vacio: true }] } },
+      resumen: (f, e) => ({ mayor: f[0].cuenca, tramos: f[0].tramos, cuencas: f.length, sin_cuenca: e.sin_cuenca[0].n }),
+    },
     frase: r => `La cuenca con más tramos de río es la del ${r.mayor} (${n(r.tramos)}). La capa trae ${n(r.cuencas)} nombres de cuenca, pero varios son la misma escrita de otra forma ("Río Ucayali" y "Rio Ucayali"), y ${n(r.sin_cuenca)} tramos no tienen cuenca. Solo se lee la columna de la cuenca, sin la geometría.`,
   },
   {

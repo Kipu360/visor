@@ -21,3 +21,4 @@ export const PREGUNTA = params.get("pregunta"); // ?pregunta=<id> corre esa preg
 // ?rangos lee todo por rangos (pruebas).
 export const LIMITE_ENTERO_MB = params.has("rangos") ? 0 : Number(params.get("limite") || 2); // ?limite=<MiB> para pruebas
 export const CDN_DIRECTO = !params.has("conredirect"); // ?conredirect lee por rangos pasando cada pedido por el redirect (pruebas)
+export const MOTOR = params.get("motor"); // ?motor=duckdb fuerza DuckDB también en las preguntas simples (pruebas)
