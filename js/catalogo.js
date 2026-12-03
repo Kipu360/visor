@@ -4,7 +4,8 @@ import { CATALOGO } from "./config.js";
 export const segura = u => /^https:\/\//.test(u); // solo enlaces https salen del catálogo
 const resolver = (href, desde) => new URL(href, desde).href;
 const caja4 = b => !b ? null : b.length >= 6 ? [b[0], b[1], b[3], b[4]] : b.slice(0, 4); // bbox STAC 2D o 3D
-const asset = (c, tipo) => Object.values(c.assets || {}).find(a => a.type === tipo);
+// El primer archivo de ese tipo que no sea del índice de cruces (rol `index`, docs/indice-cruces.md).
+const asset = (c, tipo) => Object.values(c.assets || {}).find(a => a.type === tipo && !(a.roles || []).includes("index"));
 
 async function json(url) {
   const r = await fetch(url);
@@ -26,6 +27,7 @@ function resumir(c, url, estilo, pmtiles) {
   return {
     id: c.id,
     titulo: c.title || c.id,
+    stac: url, // su collection.json (columnas, archivos del índice): lo lee el chat
     productores: (c.providers || []).filter(p => (p.roles || []).includes("producer")).map(p => p.name).filter(Boolean),
     objetos: c["geoparquet:feature_count"] || c["table:row_count"] || null,
     fecha: c.extent?.temporal?.interval?.[0]?.[0]?.slice(0, 10) || "",

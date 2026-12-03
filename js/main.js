@@ -1,5 +1,5 @@
 // Arranque: junta catálogo, mapa, panel y resultados. Es el único archivo que conoce a todos.
-import { CATALOGO, DE_PRUEBA, ENCENDIDA, PALETA, TODAS, PANEL_ABIERTO, PREGUNTA, MOVIL, RESALTE } from "./config.js";
+import { CATALOGO, DE_PRUEBA, ENCENDIDA, PALETA, TODAS, PANEL_ABIERTO, PREGUNTA, MOVIL, RESALTE, CHAT } from "./config.js";
 import { cargarCatalogo } from "./catalogo.js";
 import { crearMapa } from "./mapa.js";
 import { crearPanel } from "./panel.js";
@@ -151,6 +151,20 @@ async function iniciar() {
   if (!ahorroDeDatos())
     mapa.maplibre.once("idle", () => window.requestIdleCallback ? requestIdleCallback(precargar, { timeout: 3000 }) : setTimeout(precargar, 500));
   if (PREGUNTA && PREGUNTAS.some(p => p.id === PREGUNTA)) { abrirZona(true); preguntar(PREGUNTA); }
+  if (CHAT) { // el chat solo con ?chat=<Worker local> (Fase 19)
+    const { crearChat } = await import("./chat.js");
+    crearChat(CHAT, zona, {
+      colecciones, urlDe: c => colecciones.get(c).enlaces.geoparquet, mbDe: c => colecciones.get(c).mb,
+      dibujar: (fc, leyenda, capas = []) => { // una pregunta de ejemplo en curso se cancela
+        turno++; limpiarPregunta();
+        const prendidas = new Set(panel.encendidas());
+        for (const c of capas) { if (!prendidas.has(c)) dePregunta.add(c); mapa.mostrar(c, true); panel.encender(c); }
+        dibujar({ leyenda }, fc, null);
+      },
+      limpiar: () => { turno++; limpiarPregunta(); },
+    });
+    abrirZona(true);
+  }
 }
 
 iniciar().catch(e => { console.error(e); avisar("No se pudo cargar el catálogo."); });
