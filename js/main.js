@@ -73,6 +73,18 @@ function limpiarPregunta() {
 
 const TIPO = { Point: "punto", MultiPoint: "punto", LineString: "linea", MultiLineString: "linea", Polygon: "poligono", MultiPolygon: "poligono" };
 
+// Resalta en el mapa los objetos de una respuesta y pone su entrada en la leyenda.
+function dibujar(p, fc, resumen) {
+  const texto = typeof p.leyenda === "function" ? p.leyenda(resumen) : p.leyenda || "Resultado de la pregunta";
+  const tipo = TIPO[fc.features.find(f => f.geometry)?.geometry.type] || "poligono";
+  panel.fijarResalte({ texto, color: RESALTE.relleno, borde: RESALTE.borde, tipo });
+  // El acercamiento deja libre lo que tapan la leyenda (arriba) y, en el celular, la zona (abajo).
+  const caja = el => el.hidden ? null : el.getBoundingClientRect();
+  const m = $("mapa").getBoundingClientRect(), ley = caja($("leyenda")), z = movil() && !zona.classList.contains("cerrado") ? caja(zona) : null;
+  const margen = { top: (ley ? ley.bottom - m.top : 0) + 30, bottom: (z ? m.bottom - z.top : 0) + 60, left: 40, right: 60 }; // abajo, además, la atribución
+  mapa.resaltar(fc, margen).catch(e => console.warn("resalte", e));
+}
+
 async function preguntar(id) {
   const p = PREGUNTAS.find(x => x.id === id);
   const yo = ++turno;
@@ -81,7 +93,7 @@ async function preguntar(id) {
   try {
     const faltan = p.colecciones.filter(c => !colecciones.get(c)?.enlaces.geoparquet);
     if (faltan.length) throw new Error("faltan capas en el catálogo: " + faltan.join(", "));
-    let filas, resumen, fc = { type: "FeatureCollection", features: [] }, mb = 0, motor = 0, segundos = 0, cual = null, sql = "";
+    let filas, resumen, fc = { type: "FeatureCollection", features: [] }, mb = 0, motor = 0, segundos = 0, cual = null, sql = "", resalteTarde = null;
     if (p.precalculada) { // no se corre en el navegador: trae sus filas
       ({ filas, resumen } = p.precalculada);
       sql = p.tabla.trim();
@@ -93,29 +105,24 @@ async function preguntar(id) {
         avisar: texto => { if (sigue()) resultados.avisar(texto, id); }, sigue,
       });
       if (!r || !sigue()) return;
-      ({ filas, resumen, fc, mb, motor, segundos, cual, sql } = r);
+      ({ filas, resumen, fc, mb, motor, segundos, cual, sql, resalteTarde } = r);
     }
     const prendidas = new Set(panel.encendidas());
     for (const c of p.colecciones) {
       if (!prendidas.has(c)) dePregunta.add(c); // las que ya estaban prendidas a mano se quedan así al terminar
       mapa.mostrar(c, true); panel.encender(c);
     }
-    if (fc.features.length) {
-      const texto = typeof p.leyenda === "function" ? p.leyenda(resumen) : p.leyenda || "Resultado de la pregunta";
-      const tipo = TIPO[fc.features.find(f => f.geometry)?.geometry.type] || "poligono";
-      panel.fijarResalte({ texto, color: RESALTE.relleno, borde: RESALTE.borde, tipo });
-      // El acercamiento deja libre lo que tapan la leyenda (arriba) y, en el celular, la zona (abajo).
-      const caja = el => el.hidden ? null : el.getBoundingClientRect();
-      const m = $("mapa").getBoundingClientRect(), ley = caja($("leyenda")), z = movil() && !zona.classList.contains("cerrado") ? caja(zona) : null;
-      const margen = { top: (ley ? ley.bottom - m.top : 0) + 30, bottom: (z ? m.bottom - z.top : 0) + 60, left: 40, right: 60 }; // abajo, además, la atribución
-      mapa.resaltar(fc, margen).catch(e => console.warn("resalte", e));
-    } else panel.pintarLeyenda(); // sin geometría que resaltar: solo las capas nuevas en la leyenda
+    if (fc.features.length) dibujar(p, fc, resumen);
+    else panel.pintarLeyenda(); // sin geometría que resaltar: solo las capas nuevas en la leyenda
     resultados.respuesta({
       titulo: p.titulo, frase: p.frase(resumen), nota: p.nota, filas,
       sql,
       colecciones: p.colecciones.map(c => ({ titulo: colecciones.get(c).titulo, agents: colecciones.get(c).enlaces.agents })),
       segundos, mb, resaltados: fc.features.length, precalculada: !!p.precalculada, motor, cual,
     });
+    // Respondida con el índice: el dibujo llega después (DuckDB lee la geometría) y solo si no hubo otra pregunta.
+    if (resalteTarde) resalteTarde().then(f => { if (f && sigue() && f.features.length) dibujar(p, f, resumen); })
+      .catch(e => console.warn("resalte", e));
   } catch (e) {
     console.error(e);
     if (sigue()) resultados.error("No se pudo responder esta pregunta. Revisa tu conexión y vuelve a intentarlo.");

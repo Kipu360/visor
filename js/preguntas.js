@@ -5,11 +5,77 @@
 // nivel: cuánto cuesta, según los MB que lee (umbrales en docs/capas-pesadas.md). lee: MB medidos en el visor.
 // precalculada: la pregunta no se corre en el navegador; trae sus filas y su resumen.
 // simple: la misma pregunta como consulta simple (liviano.js), que se responde con hyparquet sin bajar DuckDB.
+//   { tabla, extra, resumen(filas, extra) }, o { consultas: {nombre: consulta}, armar(res) -> {filas, resumen} } cuando
+//   la pregunta lee varias cosas (por ejemplo, una tabla puente del índice de cruces y los nombres de las zonas).
+//   Si además tiene resalte, el dibujo sale después con DuckDB (motor.js).
 // leyenda: cómo se nombra el resalte en la leyenda; texto o función del resumen (por defecto, "Resultado de la pregunta").
 
 const n = x => Number(x).toLocaleString("es-PE");
 
 const ANP = `SELECT anp_cate, anp_nomb, ST_MakeValid(geometry) AS geom, bbox AS b FROM read_parquet('sernanp-areas-naturales-protegidas.parquet')`;
+const AREAS = "sernanp-areas-naturales-protegidas", CLIMAS = "senamhi-clasificacion-climatica";
+const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100;
+const binario = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // como ORDER BY de DuckDB, sin reglas del idioma
+
+// Con el índice de cruces (docs/indice-cruces.md): tablas puente leídas con hyparquet. Mismas filas y frase que el SQL.
+const LAGOS_INDICE = {
+  consultas: {
+    p: { capa: AREAS, archivo: "puente-ign-lagos-100k", op: "leer", columnas: ["zona", "fila", "medida"] },
+    anp: { capa: AREAS, op: "leer", columnas: ["anp_cate", "anp_nomb"] },
+  },
+  armar({ p, anp }) {
+    const g = new Map();
+    for (const x of p) {
+      const area = `${anp[x.zona].anp_cate} ${anp[x.zona].anp_nomb}`;
+      const v = g.get(area) || { cuerpos: new Set(), km2: 0 };
+      v.cuerpos.add(x.fila); v.km2 += x.medida; g.set(area, v);
+    }
+    const t = [...g].map(([area, v]) => ({ area, cuerpos_de_agua: v.cuerpos.size, km2: v.km2 })).sort((a, b) => b.km2 - a.km2);
+    return { filas: t.map(x => ({ ...x, km2: r2(x.km2) })), resumen: { mayor: t[0].area, km2: r2(t[0].km2), areas: t.length } };
+  },
+};
+
+const ESTACIONES_INDICE = {
+  consultas: {
+    p: { capa: CLIMAS, archivo: "puente-senamhi-estaciones", op: "leer", columnas: ["zona", "fila"] },
+    climas: { capa: CLIMAS, op: "leer", columnas: ["codigo", "descripcion", "area_km2"] },
+    est: { capa: "senamhi-estaciones", op: "leer", columnas: ["codigo"] },
+  },
+  armar({ p, climas, est }) {
+    const por = new Map(); // codigo de clima -> estaciones (códigos)
+    for (const x of p) {
+      const c = climas[x.zona].codigo;
+      if (!por.has(c)) por.set(c, []);
+      por.get(c).push(est[x.fila].codigo);
+    }
+    const filas = climas.map(c => ({ codigo: c.codigo, clima: c.descripcion, km2: Math.round(c.area_km2), estaciones: (por.get(c.codigo) || []).length }))
+      .sort((a, b) => b.estaciones - a.estaciones || binario(a.codigo, b.codigo));
+    const total = new Set(est.map(e => e.codigo)).size;
+    const dentro = new Set(p.map(x => est[x.fila].codigo)).size;
+    const mayor = [...por].sort((a, b) => b[1].length - a[1].length)[0];
+    return { filas, resumen: { total, dentro, fuera: total - dentro, climas_sin: climas.filter(c => !por.has(c.codigo)).length,
+                               clima_mayor: climas.find(c => c.codigo === mayor[0]).descripcion, n_mayor: mayor[1].length } };
+  },
+};
+
+const ALTO_PURUS_INDICE = {
+  consultas: {
+    tramos: { capa: AREAS, archivo: "puente-ign-rios-100k", op: "leer", columnas: ["fila", "medida"],
+              filtro: [{ columna: "zona", de: { capa: AREAS, filtro: [{ columna: "anp_nomb", igual: "Alto Purús" }, { columna: "anp_cate", igual: "Parque Nacional" }] } }] },
+    rasgo: { capa: "ign-rios-100k", op: "leer", columnas: ["RASGO_PRIN"] },
+  },
+  armar({ tramos, rasgo }) {
+    const g = new Map();
+    for (const x of tramos) {
+      const tipo = rasgo[x.fila].RASGO_PRIN;
+      const v = g.get(tipo) || { tramos: 0, km: 0 };
+      v.tramos += 1; v.km += x.medida; g.set(tipo, v);
+    }
+    const filas = [...g].map(([tipo, v]) => ({ tipo, tramos: v.tramos, km: r1(v.km) })).sort((a, b) => b.km - a.km);
+    const red = [...g.values()].reduce((s, v) => s + v.km, 0);
+    return { filas, resumen: { rio: r1(g.get("Rio")?.km || 0), red: r1(red), indice: true } };
+  },
+};
 
 const LISTA = [
   {
@@ -69,7 +135,7 @@ const LISTA = [
   {
     id: "estaciones",
     leyenda: "Estaciones fuera de la capa de climas",
-    nivel: "Lenta", lee: 17.3,
+    nivel: "Rápida", lee: 0.1, // con el índice de cruces (con DuckDB y la geometría: 17,3 MB)
     titulo: "¿Cuántas estaciones meteorológicas hay por tipo de clima?",
     colecciones: ["senamhi-estaciones", "senamhi-clasificacion-climatica"],
     previa: `
@@ -90,6 +156,7 @@ const LISTA = [
              (SELECT max(k) FROM (SELECT count(*) AS k FROM estaciones_clima WHERE codigo IS NOT NULL GROUP BY codigo)) AS n_mayor
       FROM estaciones_clima`,
     resalte: `SELECT cod_est AS nombre, ST_AsGeoJSON(geometry) AS geojson FROM estaciones_clima WHERE codigo IS NULL`,
+    simple: ESTACIONES_INDICE,
     frase: r => `${n(r.dentro)} de ${n(r.total)} estaciones caen en algún tipo de clima. El que más tiene es "${r.clima_mayor}", con ${n(r.n_mayor)}. ${n(r.climas_sin)} climas no tienen ninguna. En el mapa, las ${n(r.fuera)} estaciones que quedan fuera de la capa de climas.`,
   },
   {
@@ -117,7 +184,7 @@ const LISTA = [
   {
     id: "lagos",
     leyenda: r => `Lagos y lagunas en ${r.mayor}`,
-    nivel: "Lenta", lee: 12.5,
+    nivel: "Rápida", lee: 0.1, // con el índice de cruces (con DuckDB y la geometría: 12,9 MB)
     titulo: "¿Qué área protegida tiene más superficie de lagos y lagunas?",
     colecciones: ["ign-lagos-100k", "sernanp-areas-naturales-protegidas"],
     previa: `
@@ -142,6 +209,7 @@ const LISTA = [
       WITH t AS (SELECT anp_nomb, sum(ST_Area(ST_Transform(parte, 'OGC:CRS84', 'EPSG:32718'))) AS a FROM lagos_anp GROUP BY anp_nomb)
       SELECT coalesce(NULLIF(trim(NOMBRE), ''), 'sin nombre') AS nombre, ST_AsGeoJSON(parte) AS geojson
       FROM lagos_anp WHERE anp_nomb = (SELECT arg_max(anp_nomb, a) FROM t)`,
+    simple: LAGOS_INDICE,
     frase: r => `${r.mayor} es el área protegida con más superficie de lagos y lagunas: ${n(r.km2)} km². ${n(r.areas)} áreas tienen alguno. En el mapa, en cian, sus lagos y lagunas.`,
   },
   {
@@ -179,7 +247,7 @@ const LISTA = [
   },
   {
     id: "alto-purus",
-    nivel: "Lenta", lee: 46.6,
+    nivel: "Rápida", lee: 0.6, // con el índice de cruces (con DuckDB y la geometría: 42,6 MB)
     titulo: "¿Cuántos km de río hay en el PN Alto Purús?",
     leyenda: "Ríos del PN Alto Purús (sin quebradas)",
     colecciones: ["ign-rios-100k", "sernanp-areas-naturales-protegidas"],
@@ -204,7 +272,10 @@ const LISTA = [
     resalte: `
       SELECT coalesce(NULLIF(trim(NOMBRE), ''), 'río sin nombre') AS nombre, ST_AsGeoJSON(ST_SimplifyPreserveTopology(tramo, 0.0005)) AS geojson
       FROM rios_alto_purus WHERE RASGO_PRIN = 'Rio'`,
-    frase: r => `El PN Alto Purús tiene ${n(r.rio)} km de río, ${n(r.red)} km si se suman las quebradas. En el mapa, solo los ríos (sin quebradas). Del archivo de ríos se leen solo los grupos de filas que tocan la caja del parque, pero hoy cada grupo cubre medio Perú, así que se lee más de la mitad del archivo.`,
+    simple: ALTO_PURUS_INDICE,
+    frase: r => `El PN Alto Purús tiene ${n(r.rio)} km de río, ${n(r.red)} km si se suman las quebradas. En el mapa, solo los ríos (sin quebradas). ` +
+      (r.indice ? "La respuesta sale del índice de cruces (los km de cada río dentro de cada área, ya calculados), sin leer geometría; el mapa se dibuja después."
+                : "Del archivo de ríos se leen solo los grupos de filas que tocan la caja del parque, pero hoy cada grupo cubre medio Perú, así que se lee más de la mitad del archivo."),
   },
   {
     id: "rios-anp",

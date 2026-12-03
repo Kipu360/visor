@@ -3,10 +3,14 @@
 // Ver specs/features/021-hyparquet/ y docs/motores-del-visor.md.
 //
 // Consulta simple (JSON):
-//   { capa, op: "contar" | "distintos" | "agrupar", como,           // como: nombre de la columna del resultado
+//   { capa, archivo,                                               // archivo: uno del índice de cruces de la capa
+//                                                                  //   ("puente-<otra>" o "celdas"); sin él, su GeoParquet
+//     op: "contar" | "distintos" | "agrupar" | "leer", como,       // como: nombre de la columna del resultado
 //     columna,                                                     // distintos: la columna
+//     columnas,                                                    // leer: columnas que devuelve, más `n` (número de fila, desde 0)
 //     por, medida: { op: "contar" | "sumar", columna, como },      // agrupar: por qué columna y qué se calcula
-//     filtro: [ { columna, igual } | { columna, en: [...] } | { columna, desde, hasta } | { columna, vacio: true|false } ],
+//     filtro: [ { columna, igual } | { columna, en: [...] } | { columna, desde, hasta } | { columna, vacio: true|false }
+//               | { columna, de: { capa, filtro: [...] } } ],      // de: el valor es el número de fila de otra capa que cumple su filtro
 //     caja: [oeste, sur, este, norte],                             // solo filas cuya caja (bbox) toca la caja
 //     orden: "desc" | "asc", limite }                              // agrupar: orden por la medida
 const HYPARQUET = "1.33.1", COMPRESORES = "1.1.3"; // versiones fijas (jsDelivr)
@@ -17,6 +21,12 @@ const archivos = new Map(); // url -> promesa de {file, metadata, desde}
 let bytes = 0;
 
 export const bytesLeidos = () => bytes;
+
+// URL de un archivo del índice de cruces de una capa: <capa>.<archivo>.parquet, al lado de su GeoParquet.
+export function urlArchivo(urlDe, capa, archivo) {
+  const u = urlDe(capa);
+  return archivo ? u.replace(/\.parquet$/, `.${archivo}.parquet`) : u;
+}
 
 // Carga hyparquet y sus descompresores (zstd) la primera vez.
 export function arrancar() {
@@ -65,6 +75,7 @@ const vacio = v => v == null || (typeof v === "string" && v.trim() === "");
 
 function pasa(fila, f) {
   const v = num(fila[f.columna]);
+  if (f.filas) return f.filas.has(v); // filtro `de`, ya resuelto
   if ("vacio" in f) return f.vacio ? vacio(v) : !vacio(v);
   if ("igual" in f) return v === f.igual;
   if ("en" in f) return f.en.includes(v);
@@ -80,11 +91,18 @@ function columnaCaja(metadata) {
   return geo.columns?.[geo.primary_column]?.covering?.bbox?.xmin?.[0] || null;
 }
 
-// Corre una consulta simple sobre el GeoParquet de `url`. Devuelve filas como objetos.
-export async function correr(q, url) {
+// Corre una consulta simple sobre el archivo de `url`. Devuelve filas como objetos.
+// urlDe(capa): URL del GeoParquet de una capa; hace falta para los filtros `de`.
+export async function correr(q, url, urlDe = null) {
   const { parquetReadObjects, compressors } = await arrancar();
   const { file, metadata } = await abrir(url);
-  const filtros = q.filtro || [];
+  // Filtros `de`: se resuelven antes, leyendo solo las columnas del filtro de la otra capa.
+  const filtros = await Promise.all((q.filtro || []).map(async f => {
+    if (!f.de) return f;
+    if (!urlDe) throw new Error("el filtro `de` necesita urlDe");
+    const otra = await correr({ capa: f.de.capa, op: "leer", columnas: [], filtro: f.de.filtro || [] }, urlArchivo(urlDe, f.de.capa, f.de.archivo), urlDe);
+    return { columna: f.columna, filas: new Set(otra.map(r => r.n)) };
+  }));
   const como = q.como || "n";
   // Contar sin filtros: está en el pie del archivo, no hace falta leer filas.
   if (q.op === "contar" && !filtros.length && !q.caja) return [{ [como]: Number(metadata.num_rows) }];
@@ -93,16 +111,22 @@ export async function correr(q, url) {
   if (q.caja && !caja) throw new Error("la capa no tiene columna de caja (bbox)");
   const columnas = new Set(filtros.map(f => f.columna));
   if (q.columna) columnas.add(q.columna);
+  for (const c of q.columnas || []) columnas.add(c);
   if (q.por) columnas.add(q.por);
   if (q.medida?.columna) columnas.add(q.medida.columna);
   if (caja) columnas.add(caja);
-  let filas = await parquetReadObjects({ file, metadata, columns: [...columnas], compressors });
+  let filas = columnas.size ? await parquetReadObjects({ file, metadata, columns: [...columnas], compressors })
+                            : Array.from({ length: Number(metadata.num_rows) }, () => ({}));
+  if (q.op === "leer") filas.forEach((f, i) => { f.__n = i; }); // el número de fila, antes de filtrar
   filas = filas.filter(f => filtros.every(x => pasa(f, x)));
   if (q.caja) {
     const [o, s, e, n] = q.caja;
     filas = filas.filter(f => { const b = f[caja]; return b && b.xmin <= e && b.xmax >= o && b.ymin <= n && b.ymax >= s; });
   }
 
+  if (q.op === "leer") {
+    return filas.map(f => ({ ...Object.fromEntries((q.columnas || []).map(c => [c, num(f[c])])), n: f.__n }));
+  }
   if (q.op === "contar") return [{ [como]: filas.length }];
   if (q.op === "distintos") return [{ [como]: new Set(filas.map(f => num(f[q.columna])).filter(v => v != null)).size }];
   if (q.op === "agrupar") {

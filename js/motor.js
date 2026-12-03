@@ -1,5 +1,7 @@
 // Elige el motor de cada pregunta y la corre. No toca la página: devuelve filas, resumen, resalte y medidas.
-// - liviano (hyparquet, liviano.js): preguntas que vienen como consulta simple (sin geometría).
+// - liviano (hyparquet, liviano.js): preguntas que vienen como consulta simple (sin geometría), incluidas las que
+//   leen el índice de cruces (docs/indice-cruces.md). Si la pregunta además dibuja objetos (resalte), el dibujo sale
+//   después con DuckDB, sin frenar la respuesta (resalteTarde).
 // - DuckDB (consulta.js): preguntas en SQL, que cruzan o miden geometrías.
 // La regla está aquí, en código; el chat (Fase 19) la usará igual. Ver docs/motores-del-visor.md.
 import { MOTOR } from "./config.js";
@@ -22,11 +24,23 @@ export async function responder(p, { urlDe, mbDe, avisar, sigue }) {
     const b0 = liv.bytesLeidos();
     avisar("Calculando…");
     const s = p.simple;
-    const filas = await liv.correr(s.tabla, urlDe(s.tabla.capa)); if (!sigue()) return null;
-    const extra = {};
-    for (const [k, q] of Object.entries(s.extra || {})) { extra[k] = await liv.correr(q, urlDe(q.capa)); if (!sigue()) return null; }
-    return { cual, filas, resumen: s.resumen(filas, extra), fc, motor, segundos: (performance.now() - t0) / 1000,
-             mb: (liv.bytesLeidos() - b0) / 1048576, sql: JSON.stringify({ tabla: s.tabla, ...(s.extra ? { extra: s.extra } : {}) }, null, 2) };
+    const url = q => liv.urlArchivo(urlDe, q.capa, q.archivo);
+    let filas, resumen;
+    if (s.consultas) { // varias lecturas, en paralelo; la pregunta arma su tabla y su resumen
+      const nombres = Object.keys(s.consultas);
+      const res = await Promise.all(nombres.map(k => liv.correr(s.consultas[k], url(s.consultas[k]), urlDe)));
+      if (!sigue()) return null;
+      ({ filas, resumen } = s.armar(Object.fromEntries(nombres.map((k, i) => [k, res[i]]))));
+    } else {
+      filas = await liv.correr(s.tabla, url(s.tabla), urlDe); if (!sigue()) return null;
+      const extra = {};
+      for (const [k, q] of Object.entries(s.extra || {})) { extra[k] = await liv.correr(q, url(q), urlDe); if (!sigue()) return null; }
+      resumen = s.resumen(filas, extra);
+    }
+    const consultas = s.consultas || { tabla: s.tabla, ...(s.extra || {}) };
+    return { cual, filas, resumen, fc, motor, segundos: (performance.now() - t0) / 1000, mb: (liv.bytesLeidos() - b0) / 1048576,
+             sql: JSON.stringify(consultas, null, 2),
+             resalteTarde: p.resalte ? () => resalteConDuckdb(p, { urlDe, mbDe, sigue }) : null };
   }
   const consulta = await import("./consulta.js"); // DuckDB se carga recién aquí (o en la precarga), no al abrir el visor
   await consulta.arrancar(); // los MB y segundos de DuckDB y spatial no cuentan como de la pregunta
@@ -46,4 +60,15 @@ export async function responder(p, { urlDe, mbDe, avisar, sigue }) {
   }
   return { cual, filas, resumen, fc, motor, segundos: (performance.now() - t0) / 1000,
            mb: (consulta.bytesLeidos() - b0) / 1048576, sql: [p.previa, p.tabla].filter(Boolean).map(x => x.trim()).join(";\n\n") + ";" };
+}
+
+// Dibujo de una pregunta respondida con el índice: los objetos salen de la geometría, con DuckDB, en segundo plano.
+// Devuelve la FeatureCollection, o null si ya se pidió otra pregunta.
+async function resalteConDuckdb(p, { urlDe, mbDe, sigue }) {
+  const consulta = await import("./consulta.js");
+  await consulta.arrancar(); if (!sigue()) return null;
+  await consulta.preparar(p.colecciones.map(c => ({ id: c, url: urlDe(c), mb: mbDe(c) }))); if (!sigue()) return null;
+  if (p.previa) { await consulta.correr(p.previa); if (!sigue()) return null; }
+  const filas = await consulta.correr(p.resalte); if (!sigue()) return null;
+  return { type: "FeatureCollection", features: filas.map(r => ({ type: "Feature", properties: { nombre: r.nombre }, geometry: JSON.parse(r.geojson) })) };
 }
