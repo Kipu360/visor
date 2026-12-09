@@ -24,4 +24,8 @@ export const CDN_DIRECTO = !params.has("conredirect"); // ?conredirect lee por r
 export const MOTOR = params.get("motor"); // ?motor=duckdb fuerza DuckDB también en las preguntas simples (pruebas)
 // ?chat=<url del Worker> muestra el chat (Fase 19: solo un Worker local, http://127.0.0.1:<puerto> o localhost).
 const chat = params.get("chat");
-export const CHAT = chat && /^http:\/\/(127\.0\.0\.1|localhost):\d+\/?$/.test(chat) ? chat.replace(/\/$/, "") : null;
+// El Worker público del chat (Fase 21; lo publica scripts/publicar_worker.sh). Mientras sea null, el chat solo aparece
+// con ?chat=http://127.0.0.1:<puerto> (un Worker local).
+const CHAT_PUBLICO = "https://kipu360-chat.kipu360.workers.dev";
+const chatLocal = chat && /^http:\/\/(127\.0\.0\.1|localhost):\d+\/?$/.test(chat) ? chat.replace(/\/$/, "") : null;
+export const CHAT = chatLocal || CHAT_PUBLICO;
