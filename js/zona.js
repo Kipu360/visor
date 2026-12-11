@@ -189,6 +189,23 @@ function pasa(props, f) {
   return true;
 }
 
+// ---- poda de polígonos grandes (arreglo del 2026-12-11, Fase 25): validar un polígono de clima entero (hasta 540 000
+// vértices y 8 500 partes, medio país) congelaba la página casi dos minutos. De un polígono grande se quitan las partes y
+// los huecos enteros cuya caja no toca la caja de la zona: no pueden cambiar lo que cae dentro, y lo que queda de un polígono
+// válido sigue siendo válido (no se cortan anillos). Todos los polígonos del catálogo son válidos (ST_IsValid), así que a lo
+// podado no se le corre la validación; si jsts igual protesta, se vuelve al polígono entero reparado.
+const VERTICES_PODA = 2000;
+const cajaAnillo = a => { let o = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const [x, y] of a) { if (x < o) o = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; } return [o, s, e, n]; };
+const tocan = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+function verticesDe(gj) { let k = 0; const ir = c => { if (typeof c[0] === "number") k++; else c.forEach(ir); }; ir(gj.coordinates); return k; }
+function podarPoligono(gj, caja) {
+  const partes = gj.type === "Polygon" ? [gj.coordinates] : gj.coordinates;
+  const out = [];
+  for (const p of partes) if (tocan(cajaAnillo(p[0]), caja)) out.push([p[0], ...p.slice(1).filter(h => tocan(cajaAnillo(h), caja))]);
+  return out.length ? { type: "MultiPolygon", coordinates: out } : null;
+}
+
 // Tipo de medida según la geometría: "punto" (cuenta), "linea" (km) o "poligono" (km²).
 const tipoDe = t => (/Polygon/.test(t) ? "poligono" : /LineString/.test(t) ? "linea" : "punto");
 
@@ -214,17 +231,27 @@ export async function leerEnZona({ capa, urlParquet, zona, filtro = [], medir = 
     crudos = await leerParquet(L, urlParquet, caja);
   }
   const objetos = [];
+  let pausa = performance.now();
   for (const f of crudos) {
+    // cada ~100 ms se le devuelve el hilo a la página, para que no aparezca "la página no responde"
+    if (performance.now() - pausa > 100) { await new Promise(r => setTimeout(r, 0)); pausa = performance.now(); }
     if (!filtro.every(x => pasa(f.properties, x))) continue;
-    let g = L.geo.leer(f.geometry);
     const tipo = tipoDe(f.geometry.type);
-    if (tipo === "poligono") g = L.geo.arreglar(g);
-    if (!z.intersects(g)) continue;
-    let medida = 1;
-    if (medir && tipo !== "punto") {
-      const dentro = z.intersection(g);
-      medida = tipo === "linea" ? L.geo.largoKm(dentro) : L.geo.areaKm2(dentro);
+    const grande = tipo === "poligono" && verticesDe(f.geometry) > VERTICES_PODA;
+    let g, si, medida = 1;
+    const medirG = () => { const dentro = z.intersection(g); return tipo === "linea" ? L.geo.largoKm(dentro) : L.geo.areaKm2(dentro); };
+    try {
+      if (grande) { const podado = podarPoligono(f.geometry, caja); if (!podado) continue; g = L.geo.leer(podado); }
+      else { g = L.geo.leer(f.geometry); if (tipo === "poligono") g = L.geo.arreglar(g); }
+      si = z.intersects(g);
+      if (si && medir && tipo !== "punto") medida = medirG();
+    } catch (e) {
+      if (!grande) throw e;
+      g = L.geo.arreglar(L.geo.leer(f.geometry)); // jsts no aceptó lo podado: el camino lento, con el polígono entero reparado
+      si = z.intersects(g);
+      if (si && medir) medida = medirG();
     }
+    if (!si) continue;
     objetos.push({ properties: f.properties, geometry: f.geometry, medida, tipo });
   }
   return { objetos, formato, motivo: FORZADO ? "forzado en la URL" : guia ? "elegido por la guía de la capa" : "la capa no tiene guía",
