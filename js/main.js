@@ -163,6 +163,7 @@ async function iniciar() {
       },
       limpiar: () => { turno++; limpiarPregunta(); },
       mostrarArea: gj => mapa.mostrarArea(gj), // área de estudio subida (feature 027)
+      mapaGL: mapa.maplibre, pausarFichas: si => mapa.pausarFichas(si), // dibujar el área (feature 028)
     });
     abrirZona(true);
   }

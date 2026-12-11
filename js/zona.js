@@ -232,6 +232,12 @@ export async function leerEnZona({ capa, urlParquet, zona, filtro = [], medir = 
            candidatos: crudos.length, zona_km2: +L.geo.areaKm2(z).toFixed(3), segundos: (performance.now() - t0) / 1000 };
 }
 
+// Círculo dibujado (feature 028): el mismo polígono de 64 lados en EPSG:32718 que usa en_zona con zona='circulo'.
+export async function circuloZona(punto, radio_km) {
+  const L = await arrancar();
+  return poligonoZona({ punto, radio_km }, L.geo);
+}
+
 // Área y caja de un GeoJSON subido, para mostrarlas y decírselas al chat. Valida forma y topes.
 export async function describirArea(gj) {
   const L = await arrancar();

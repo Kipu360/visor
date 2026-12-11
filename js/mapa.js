@@ -71,7 +71,10 @@ export function crearMapa(contenedor, { alFallarBase }) {
 
   const visibles = sinBordes => [...capas.values()].filter(c => c.visible).flatMap(c => c.ids).filter(id => !sinBordes || !id.endsWith("-borde"));
 
+  let fichasPausadas = false; // mientras se dibuja un área (feature 028), el clic es un vértice, no una ficha
+  const pausarFichas = si => { fichasPausadas = !!si; };
   mapa.on("click", e => {
+    if (fichasPausadas) return;
     const ids = visibles(true);
     if (!ids.length) return;
     const f = mapa.queryRenderedFeatures(e.point, { layers: ids })[0];
@@ -87,6 +90,7 @@ export function crearMapa(contenedor, { alFallarBase }) {
     new maplibregl.Popup({ maxWidth: "340px" }).setLngLat(e.lngLat).setDOMContent(caja).addTo(mapa);
   });
   mapa.on("mousemove", e => {
+    if (fichasPausadas) return;
     const ids = visibles(false);
     mapa.getCanvas().style.cursor = ids.length && mapa.queryRenderedFeatures(e.point, { layers: ids }).length ? "pointer" : "";
   });
@@ -146,5 +150,5 @@ export function crearMapa(contenedor, { alFallarBase }) {
     if (b) mapa.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 60, maxZoom: 13 });
   }
 
-  return { listo, agregar, mostrar, acercar, resaltar, limpiarResalte, mostrarArea, maplibre: mapa };
+  return { listo, agregar, mostrar, acercar, resaltar, limpiarResalte, mostrarArea, pausarFichas, maplibre: mapa };
 }
