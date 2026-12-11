@@ -121,3 +121,6 @@ body { display: grid; grid-template-rows: auto 1fr; }
 .chat-form button { font: inherit; font-size: var(--t-chico); padding: 5px 10px; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--fondo); color: var(--texto); cursor: pointer; }
 .chat-form button[type="submit"] { background: var(--acento); color: #fff; border-color: var(--acento); }
 .chat-form button:disabled { opacity: .6; cursor: default; }
+/* Área de estudio subida (feature 027) */
+.chat-area { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.chat-area button { font: inherit; font-size: var(--t-chico); padding: 4px 10px; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--fondo); color: var(--texto); cursor: pointer; }

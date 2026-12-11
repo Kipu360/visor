@@ -2,6 +2,7 @@
 // La conversación vive aquí (se manda completa en cada turno, con los bloques del modelo tal cual).
 // Solo aparece con ?chat=<url del Worker> (config.js). Ver specs/features/022-chat-en-el-visor/.
 import { crearHerramientas } from "./herramientas.js";
+import { leerArea } from "./area.js";
 
 const MAX_TURNOS = 8; // pedidos de herramientas por pregunta
 // Fase 21: una respuesta que se rinde. Antes de aceptarla, el modelo tiene que haber buscado con buscar_valor.
@@ -93,6 +94,8 @@ function el(tag, clase, texto) {
 
 // url: el Worker. contenedor: donde va la zona del chat. ctx: lo que necesitan las herramientas (herramientas.js).
 export function crearChat(url, contenedor, ctx) {
+  let area = null; // área de estudio subida: { nombre, geojson, km2, caja }. No sale del navegador (feature 027).
+  ctx = { ...ctx, area: () => area };
   const herramientas = crearHerramientas(ctx);
   let mensajes = [];
   let ocupado = false;
@@ -106,7 +109,29 @@ export function crearChat(url, contenedor, ctx) {
   const enviar = el("button", null, "Preguntar"); enviar.type = "submit";
   const nueva = el("button", "chat-nueva", "Nueva conversación"); nueva.type = "button";
   form.append(entrada, enviar, nueva);
-  zona.append(lista, form);
+  // Área de estudio: un GeoJSON con polígonos, leído aquí mismo
+  const filaArea = el("div", "chat-area");
+  const archivo = el("input"); archivo.type = "file"; archivo.accept = ".geojson,.json,application/geo+json,application/json"; archivo.hidden = true;
+  const subir = el("button", null, "Subir área de estudio"); subir.type = "button";
+  const quitar = el("button", null, "Quitar"); quitar.type = "button"; quitar.hidden = true;
+  const infoArea = el("span", "zona-ayuda", "GeoJSON con polígonos (hasta 5 MB)");
+  filaArea.append(subir, quitar, infoArea, archivo);
+  subir.addEventListener("click", () => archivo.click());
+  quitar.addEventListener("click", () => fijarArea(null));
+  archivo.addEventListener("change", async () => {
+    const f = archivo.files[0]; archivo.value = "";
+    if (!f) return;
+    infoArea.textContent = "Leyendo el área…";
+    try { fijarArea(await leerArea(f)); }
+    catch (e) { infoArea.textContent = `No se pudo usar el archivo: ${e.message || e}`; }
+  });
+  function fijarArea(a) {
+    area = a;
+    quitar.hidden = !a;
+    infoArea.textContent = a ? `${a.nombre}: ${a.km2.toLocaleString("es-PE")} km²` : "GeoJSON con polígonos (hasta 5 MB)";
+    ctx.mostrarArea?.(a ? a.geojson : null);
+  }
+  zona.append(lista, form, filaArea);
   contenedor.prepend(zona);
 
   nueva.addEventListener("click", () => { if (!ocupado) { mensajes = []; lista.textContent = ""; ctx.limpiar?.(); } });
@@ -209,6 +234,9 @@ export function crearChat(url, contenedor, ctx) {
     const medido = { texto: "", turnos: 0, usd: 0, entrada: 0, cache_lectura: 0, cache_escritura: 0, salida: 0, herramientas: [], stop_reason: null, error: null };
     const largo = mensajes.length;
     // nivel 1 (Haiku); si se rinde con pistas o deja números sin respaldo, la pregunta se repite en el nivel 2 (Fase 21)
+    // Si hay un área subida, el modelo sabe que existe (nombre, área y caja); su geometría no sale del navegador.
+    if (area) texto = `${texto}\n\n[Área de estudio subida: "${area.nombre}", ${area.km2} km², caja [${area.caja.join(", ")}]. ` +
+      "Para lo que cae dentro, usa en_zona con zona='area'.]";
     let r1 = await resolver(texto, 1, estado, medido, pasos);
     if (r1.escalar && !medido.error) {
       const guardado = mensajes.slice();
@@ -247,6 +275,6 @@ export function crearChat(url, contenedor, ctx) {
     return { ...medido, pasos };
   }
 
-  window.__chat = { preguntar, herramientas, reiniciar: () => { mensajes = []; lista.textContent = ""; } }; // para las pruebas
+  window.__chat = { preguntar, herramientas, fijarArea, area: () => area, reiniciar: () => { mensajes = []; lista.textContent = ""; } }; // para las pruebas
   return { preguntar };
 }

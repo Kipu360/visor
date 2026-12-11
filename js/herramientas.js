@@ -258,6 +258,51 @@ export function crearHerramientas(ctx) {
                segundos: +((performance.now() - t0) / 1000).toFixed(2), mb_leidos: +((liv.bytesLeidos() - b0) / 1048576).toFixed(2) };
     },
 
+    // Feature 027: lo que cae dentro del área subida, una caja o un círculo. El archivo (FlatGeobuf o GeoParquet) lo
+    // elige zona.js con la guía de la capa (elegirFormato), no el modelo.
+    async en_zona(a) {
+      if (!ctx.colecciones.has(a.capa)) throw new Error(`no hay una capa "${a.capa}". Usa buscar_capas.`);
+      let zona;
+      if (a.zona === "area") {
+        if (!ctx.area?.()) throw new Error("la persona no subió un área de estudio: pídele que la suba con el botón del panel (un GeoJSON)");
+        zona = { area: ctx.area().geojson };
+      } else if (a.zona === "caja") zona = { caja: a.caja };
+      else if (a.zona === "circulo") zona = { punto: a.punto, radio_km: a.radio_km };
+      else throw new Error("zona tiene que ser 'area', 'caja' o 'circulo'");
+      const op = a.operacion || "contar";
+      if (!["contar", "sumar", "medir", "listar"].includes(op)) throw new Error(`operación desconocida: ${op}`);
+      if (op === "sumar" && !a.columna) throw new Error("sumar necesita una columna");
+      const { leerEnZona } = await import("./zona.js");
+      const r = await leerEnZona({ capa: a.capa, urlParquet: ctx.urlDe(a.capa), zona, filtro: a.filtro || [], medir: op === "medir" });
+      const tipo = r.objetos[0]?.tipo || ctx.colecciones.get(a.capa).tipo;
+      const unidad = op === "medir" ? (tipo === "linea" ? "km" : tipo === "poligono" ? "km2" : "objetos") : op === "sumar" ? a.columna : "objetos";
+      const valor = o => (op === "medir" ? o.medida : op === "sumar" ? Number(o.properties[a.columna]) || 0 : 1);
+      const redondo = x => Math.round(x * 1000) / 1000;
+      const base = { capa: a.capa, zona: a.zona, zona_km2: r.zona_km2, formato: r.formato, por_que: r.motivo,
+                     candidatos_leidos: r.candidatos, segundos: +r.segundos.toFixed(2) };
+      if (a.resaltar && r.objetos.length) {
+        const fs = r.objetos.slice(0, MAX_RESALTE).map(o => ({ type: "Feature", properties: { nombre: String(o.properties.nombre ?? o.properties.NOMBRE ?? "") }, geometry: o.geometry }));
+        ctx.dibujar({ type: "FeatureCollection", features: fs }, a.leyenda || ctx.colecciones.get(a.capa).titulo, [a.capa]);
+      }
+      if (op === "listar") {
+        return { ...base, objetos: r.objetos.length, filas: r.objetos.slice(0, a.limite || MAX_FILAS).map(o => limpio(o.properties)),
+                 nota: "objetos que tocan la zona, con sus columnas" };
+      }
+      if (a.agrupar_por) {
+        const g = new Map();
+        for (const o of r.objetos) {
+          const k = o.properties[a.agrupar_por] ?? null;
+          const x = g.get(k) || { grupo: k, objetos: 0, valor: 0 };
+          x.objetos += 1; x.valor += valor(o); g.set(k, x);
+        }
+        const filas = [...g.values()].map(x => ({ ...x, valor: redondo(x.valor) })).sort((p, q) => q.valor - p.valor || q.objetos - p.objetos);
+        return { ...base, unidad, grupos: filas.length, filas: filas.slice(0, a.limite || MAX_FILAS),
+                 total: { objetos: r.objetos.length, valor: redondo(r.objetos.reduce((t, o) => t + valor(o), 0)) } };
+      }
+      return { ...base, unidad, objetos: r.objetos.length, ...(op !== "contar" ? { valor: redondo(r.objetos.reduce((t, o) => t + valor(o), 0)) } : {}),
+               nota: op === "medir" ? "valor = lo que cae dentro de la zona (recortado al borde)" : "objetos = los que tocan la zona" };
+    },
+
     async resaltar({ archivos, sql: consulta, leyenda }) {
       const r = await sql(archivos, consulta, MAX_RESALTE);
       if (r.filas.length && !("geojson" in r.filas[0])) throw new Error("la consulta tiene que devolver una columna geojson (ST_AsGeoJSON)");

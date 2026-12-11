@@ -131,5 +131,20 @@ export function crearMapa(contenedor, { alFallarBase }) {
     if (mapa.getSource("resalte")) mapa.getSource("resalte").setData(VACIO);
   }
 
-  return { listo, agregar, mostrar, acercar, resaltar, limpiarResalte, maplibre: mapa };
+  // Área de estudio subida (feature 027): borde oscuro punteado y relleno tenue, sin tapar las capas.
+  async function mostrarArea(gj) {
+    await listo;
+    const fc = { type: "FeatureCollection", features: gj ? [{ type: "Feature", properties: {}, geometry: gj }] : [] };
+    if (!mapa.getSource("area-estudio")) {
+      mapa.addSource("area-estudio", { type: "geojson", data: fc });
+      const antes = mapa.getLayer("resalte-relleno") ? "resalte-relleno" : undefined;
+      mapa.addLayer({ id: "area-estudio-relleno", type: "fill", source: "area-estudio", paint: { "fill-color": "#1d2329", "fill-opacity": 0.06 } }, antes);
+      mapa.addLayer({ id: "area-estudio-borde", type: "line", source: "area-estudio",
+        paint: { "line-color": "#1d2329", "line-width": 2, "line-dasharray": [2, 1.5] } }, antes);
+    } else mapa.getSource("area-estudio").setData(fc);
+    const b = gj ? caja(fc) : null;
+    if (b) mapa.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 60, maxZoom: 13 });
+  }
+
+  return { listo, agregar, mostrar, acercar, resaltar, limpiarResalte, mostrarArea, maplibre: mapa };
 }

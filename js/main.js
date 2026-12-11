@@ -162,6 +162,7 @@ async function iniciar() {
         dibujar({ leyenda }, fc, null);
       },
       limpiar: () => { turno++; limpiarPregunta(); },
+      mostrarArea: gj => mapa.mostrarArea(gj), // área de estudio subida (feature 027)
     });
     abrirZona(true);
   }
